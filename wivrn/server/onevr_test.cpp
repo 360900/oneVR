@@ -15,12 +15,14 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "crypto.h"
 #include "encoder/encoder_settings.h"
 #include "onevr_dbus.h"
 #include "onevr_offline.h"
 #include "wivrn_serialization.h"
 
 #include <cstring>
+#include <numeric>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -197,6 +199,30 @@ int main(int argc, char ** argv)
 	check(not vulkan_av1_requested("vulkan", std::nullopt), "Vulkan skips AV1 without a codec");
 	check(not vulkan_av1_requested("vulkan", video_codec::h265), "a non-AV1 codec is not an opt-in");
 	check(vulkan_av1_requested("vulkan", video_codec::av1), "Vulkan uses an explicit AV1");
+
+	// AES-CBC writes the final block to the output and leaves the input alone
+	for (size_t n: {16, 17})
+	{
+		std::vector<uint8_t> key(16, 1), iv(16, 2), plain(n);
+		std::iota(plain.begin(), plain.end(), 0);
+		const auto plain_copy = plain;
+		crypto::encrypt_context enc(EVP_aes_128_cbc());
+		enc.set_key_and_iv(key, iv);
+		auto cipher = enc.encrypt(plain);
+		const auto cipher_copy = cipher;
+		check(plain == plain_copy and cipher.size() == (n / 16 + 1) * 16, "AES-CBC encryption");
+		crypto::decrypt_context dec(EVP_aes_128_cbc());
+		dec.set_key_and_iv(key, iv);
+		check(dec.decrypt(cipher) == plain and cipher == cipher_copy, "AES-CBC decryption");
+	}
+	try
+	{
+		crypto::key::from_public_key(crypto::key::generate_x25519_keypair().public_key()).private_key();
+		check(false, "exporting a missing private key throws");
+	}
+	catch (std::exception &)
+	{
+	}
 
 	// Packets survive the wire
 	auto settings = example_settings();

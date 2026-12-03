@@ -18,6 +18,7 @@
 
 #include "crypto.h"
 
+#include <climits>
 #include <openssl/core_names.h>
 #include <openssl/ec.h>
 #include <openssl/err.h>
@@ -37,6 +38,14 @@ void throw_openssl_error()
 	throw std::runtime_error(buf);
 }
 
+// OpenSSL takes int lengths
+int checked_size(size_t size)
+{
+	if (size > INT_MAX)
+		throw std::length_error("Buffer too large for OpenSSL");
+	return size;
+}
+
 struct bio
 {
 	BIO * mem = nullptr;
@@ -44,11 +53,13 @@ struct bio
 	bio()
 	{
 		mem = BIO_new(BIO_s_mem());
+		if (!mem)
+			throw_openssl_error();
 	}
 
 	bio(std::string_view data)
 	{
-		mem = BIO_new_mem_buf(data.data(), data.size());
+		mem = BIO_new_mem_buf(data.data(), checked_size(data.size()));
 		if (!mem)
 			throw_openssl_error();
 	}
@@ -224,14 +235,16 @@ key key::from_private_key(std::string_view pem)
 std::string key::public_key() const
 {
 	bio mem;
-	PEM_write_bio_PUBKEY(mem, pkey);
+	if (PEM_write_bio_PUBKEY(mem, pkey) != 1)
+		throw_openssl_error();
 	return mem;
 }
 
 std::string key::private_key() const
 {
 	bio mem;
-	PEM_write_bio_PrivateKey(mem, pkey, nullptr, nullptr, 0, nullptr, nullptr);
+	if (PEM_write_bio_PrivateKey(mem, pkey, nullptr, nullptr, 0, nullptr, nullptr) != 1)
+		throw_openssl_error();
 	return mem;
 }
 
@@ -414,11 +427,11 @@ std::vector<uint8_t> encrypt_context::encrypt(std::span<uint8_t> plaintext)
 	ciphertext.resize(plaintext.size() + block_size());
 
 	int size_out = 0;
-	if (not EVP_EncryptUpdate(ctx, ciphertext.data(), &size_out, plaintext.data(), plaintext.size()))
+	if (not EVP_EncryptUpdate(ctx, ciphertext.data(), &size_out, plaintext.data(), checked_size(plaintext.size())))
 		throw_openssl_error();
 
 	int size_out2 = 0;
-	if (not EVP_EncryptFinal_ex(ctx, plaintext.data() + size_out, &size_out2))
+	if (not EVP_EncryptFinal_ex(ctx, ciphertext.data() + size_out, &size_out2))
 		throw_openssl_error();
 
 	ciphertext.resize(size_out + size_out2);
@@ -430,8 +443,8 @@ void encrypt_context::encrypt_in_place(std::span<uint8_t> text)
 	if (block_size() != 1)
 		throw std::runtime_error("Not a stream cipher");
 
-	int size_out = text.size();
-	if (not EVP_EncryptUpdate(ctx, text.data(), &size_out, text.data(), text.size()))
+	int size_out = 0;
+	if (not EVP_EncryptUpdate(ctx, text.data(), &size_out, text.data(), checked_size(text.size())))
 		throw_openssl_error();
 }
 
@@ -442,8 +455,8 @@ void encrypt_context::encrypt_in_place(std::span<std::span<uint8_t>> text)
 
 	for (std::span<uint8_t> i: text)
 	{
-		int size_out = i.size();
-		if (not EVP_EncryptUpdate(ctx, i.data(), &size_out, i.data(), i.size()))
+		int size_out = 0;
+		if (not EVP_EncryptUpdate(ctx, i.data(), &size_out, i.data(), checked_size(i.size())))
 			throw_openssl_error();
 	}
 }
@@ -471,11 +484,11 @@ std::vector<uint8_t> decrypt_context::decrypt(std::span<uint8_t> ciphertext)
 	plaintext.resize(ciphertext.size() + block_size());
 
 	int size_out = 0;
-	if (not EVP_DecryptUpdate(ctx, plaintext.data(), &size_out, ciphertext.data(), ciphertext.size()))
+	if (not EVP_DecryptUpdate(ctx, plaintext.data(), &size_out, ciphertext.data(), checked_size(ciphertext.size())))
 		throw_openssl_error();
 
 	int size_out2 = 0;
-	if (not EVP_DecryptFinal_ex(ctx, ciphertext.data() + size_out, &size_out2))
+	if (not EVP_DecryptFinal_ex(ctx, plaintext.data() + size_out, &size_out2))
 		throw_openssl_error();
 
 	plaintext.resize(size_out + size_out2);
@@ -487,8 +500,8 @@ void decrypt_context::decrypt_in_place(std::span<uint8_t> text)
 	if (block_size() != 1)
 		throw std::runtime_error("Not a stream cipher");
 
-	int size_out = text.size();
-	if (not EVP_DecryptUpdate(ctx, text.data(), &size_out, text.data(), text.size()))
+	int size_out = 0;
+	if (not EVP_DecryptUpdate(ctx, text.data(), &size_out, text.data(), checked_size(text.size())))
 		throw_openssl_error();
 }
 
@@ -499,8 +512,8 @@ void decrypt_context::decrypt_in_place(std::span<std::span<uint8_t>> text)
 
 	for (std::span<uint8_t> i: text)
 	{
-		int size_out = i.size();
-		if (not EVP_DecryptUpdate(ctx, i.data(), &size_out, i.data(), i.size()))
+		int size_out = 0;
+		if (not EVP_DecryptUpdate(ctx, i.data(), &size_out, i.data(), checked_size(i.size())))
 			throw_openssl_error();
 	}
 }
