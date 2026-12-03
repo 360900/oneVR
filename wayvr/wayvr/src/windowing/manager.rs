@@ -11,8 +11,8 @@ use slotmap::{Key, SecondaryMap, SlotMap};
 use wgui::{i18n::Translation, log::LogErr};
 use wlx_common::{
     DesktopBackend,
-    astr_containers::{AStrMap, AStrMapExt},
-    config::SerializedWindowSet,
+    astr_containers::{AStrMap, AStrMapExt, AStrSetExt},
+    config::{SerializedWindowSet, SttProviderKind},
     overlays::{BackendAttrib, BackendAttribValue, ToastTopic},
     windowing::{OverlayWindowState, PendingPlacement, Positioning},
 };
@@ -185,7 +185,8 @@ where
         let alttab_help = OverlayWindowData::from_config(create_alltab_help(app)?);
         me.add(alttab_help, app);
 
-        #[cfg(feature = "whisper")]
+        if cfg!(feature = "whisper")
+            || matches!(app.session.config.stt_provider, SttProviderKind::WebApiStt)
         {
             use crate::overlays::whisper::create_whisper;
             let whisper = OverlayWindowData::from_config(create_whisper(app)?);
@@ -364,9 +365,16 @@ where
                     .submit(app);
                     return Ok(());
                 }
-                self.sets.push(OverlayWindowSet::default());
+
+                let src_set = self.current_set.unwrap_or(self.restore_set);
+                self.save_active_states();
+                let new_set = OverlayWindowSet::copied_from(&self.sets[src_set]);
+                self.sets.push(new_set);
+
                 self.switch_to_set(app, Some(new_idx), false);
-                self.overlays[self.keyboard_id].config.activate(app, true);
+                if !self.overlays[self.keyboard_id].config.is_active() {
+                    self.overlays[self.keyboard_id].config.activate(app, true);
+                }
                 self.sets_changed(app);
                 self.visible_overlays_changed(app)?;
             }
@@ -423,12 +431,51 @@ where
                 self.overlays_changed(app)?;
                 self.sets_changed(app);
             }
+            OverlayTask::GlobalChange(GlobalChange::RecreateKeyboard) => {
+                self.recreate_keyboard(app)?;
+            }
+            OverlayTask::GlobalChange(GlobalChange::RecreateWatch) => {
+                self.recreate_watch(app)?;
+            }
+            OverlayTask::GlobalChange(GlobalChange::KeyboardLayoutsChanged) => {
+                if let Some(keyboard) = self.mut_by_id(self.keyboard_id) {
+                    let _ = keyboard
+                        .config
+                        .backend
+                        .notify(app, OverlayEventData::KeyboardLayoutsChanged)
+                        .log_err("Could not update keymap cycle layouts");
+                }
+            }
             OverlayTask::GlobalChange(GlobalChange::ColorPalette) => {
                 for o in self.overlays.values_mut() {
                     let _ = o
                         .config
                         .backend
                         .notify(app, OverlayEventData::ColorPaletteRefresh);
+                }
+            }
+            OverlayTask::GlobalChange(GlobalChange::CustomPanel(name)) => {
+                let id_to_remove = self
+                    .overlays
+                    .iter()
+                    .find(|(_, o)| {
+                        o.config.category == OverlayCategory::Panel && o.config.name == name
+                    })
+                    .map(|(oid, _)| oid);
+
+                if let Some(oid) = id_to_remove
+                    && let Some(o) = self.remove_by_selector(&OverlaySelector::Id(oid), app)
+                {
+                    log::info!("Dropped custom panel '{}'", o.config.name);
+                    self.on_overlay_dropped(app, oid, &o);
+                    self.dropped_overlays.push_back(o);
+                }
+
+                if app.session.config.custom_panels.arc_get(&name)
+                    && let Some(panel) = create_custom(app, name)
+                {
+                    log::info!("Loaded custom panel '{}'", panel.name);
+                    self.add(OverlayWindowData::from_config(panel), app);
                 }
             }
             OverlayTask::CleanupOverlays(category) => {
@@ -581,6 +628,125 @@ where
             app,
             spawn_pos,
         );
+    }
+
+    fn recreate_keyboard(&mut self, app: &mut AppState) -> anyhow::Result<()> {
+        let old_id = self.keyboard_id;
+
+        let mut keyboard = OverlayWindowData::from_config(create_keyboard(app)?);
+        keyboard.config.show_on_spawn = true;
+
+        if let Some(keyboard) = self.mut_by_id(old_id) {
+            let _ = keyboard
+                .config
+                .backend
+                .pause(app)
+                .log_err("Could not pause keyboard");
+        }
+
+        let Some(mut old_keyboard) = self.remove_by_selector(&OverlaySelector::Id(old_id), app)
+        else {
+            return Ok(());
+        };
+
+        let editing = old_keyboard.config.editing;
+        let name = old_keyboard.config.name.clone();
+
+        if editing {
+            self.wrappers
+                .unwrap_edit_mode(&mut old_keyboard.config, app)?;
+        }
+
+        let active_state = old_keyboard.config.active_state.take();
+
+        drop(old_keyboard);
+
+        if let Some(state) = active_state
+            && let Some(current_set) = self.current_set
+        {
+            self.sets[current_set]
+                .inactive_overlays
+                .arc_set(name.clone(), state);
+        }
+
+        for set in &mut self.sets {
+            if let Some(state) = set.overlays.remove(old_id) {
+                set.inactive_overlays.arc_set(name.clone(), state);
+            }
+            if let Some(state) = set.hidden_overlays.arc_rm(&name) {
+                set.inactive_overlays.arc_set(name.clone(), state);
+            }
+        }
+
+        self.keyboard_id = self.add(keyboard, app);
+
+        self.edit_overlay(self.keyboard_id, editing, app);
+
+        self.overlays_changed(app)?;
+        self.sets_changed(app);
+        Ok(())
+    }
+
+    fn recreate_watch(&mut self, app: &mut AppState) -> anyhow::Result<()> {
+        let old_id = self.watch_id;
+
+        let mut watch = OverlayWindowData::from_config(create_watch(app)?);
+        watch.config.show_on_spawn = app.session.config.enable_watch;
+
+        if let Some(watch) = self.mut_by_id(old_id) {
+            let _ = watch
+                .config
+                .backend
+                .pause(app)
+                .log_err("Could not pause watch");
+        }
+
+        let Some(mut old_watch) = self.remove_by_selector(&OverlaySelector::Id(old_id), app) else {
+            return Ok(());
+        };
+
+        let name = old_watch.config.name.clone();
+
+        if let Some(state) = self.global_set.overlays.remove(old_id) {
+            self.global_set
+                .inactive_overlays
+                .arc_set(name.clone(), state);
+        }
+        if let Some(state) = self.global_set.hidden_overlays.arc_rm(&name) {
+            self.global_set
+                .inactive_overlays
+                .arc_set(name.clone(), state);
+        }
+
+        let active_state = old_watch.config.active_state.take();
+
+        drop(old_watch);
+
+        if let Some(state) = active_state {
+            self.global_set
+                .inactive_overlays
+                .arc_set(name.clone(), state);
+        }
+
+        self.watch_id = self.add(watch, app);
+
+        self.overlays_changed(app)?;
+        self.visible_overlays_changed(app)?;
+        for ev in [
+            OverlayEventData::NumSetsChanged(self.sets.len()),
+            OverlayEventData::EditModeChanged(self.edit_mode),
+            OverlayEventData::DevicesChanged,
+        ] {
+            if let Some(watch) = self.mut_by_id(self.watch_id) {
+                let _ = watch
+                    .config
+                    .backend
+                    .notify(app, ev)
+                    .log_err("Could not update watch after recreate");
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -1043,9 +1209,7 @@ impl<T> OverlayWindowManager<T> {
             self.global_set.inactive_overlays = inactive_overlays;
             self.global_set.hidden_overlays = hidden_overlays;
         } else {
-            for (name, ows) in app.session.config.global_set.clone() {
-                let mut ows = ows.clone();
-
+            for (name, mut ows) in app.session.config.global_set.clone() {
                 // fix angle_fade missing on watch if loading older state
                 if name.as_ref() == WATCH_NAME {
                     ows.angle_fade = true;
@@ -1063,7 +1227,7 @@ impl<T> OverlayWindowManager<T> {
                     log::debug!(
                         "global set has saved state for {name} which doesn't exist or is inactive. will apply state once added."
                     );
-                    self.global_set.inactive_overlays.arc_set(name.clone(), ows);
+                    self.global_set.inactive_overlays.arc_set(name, ows);
                 }
             }
         }
@@ -1426,7 +1590,7 @@ impl<T> OverlayWindowManager<T> {
                     return;
                 };
                 let parent = OverlaySelector::Id(parent_id);
-                let _ = self.offset_spawn_from_parent(app, oid, &parent);
+                let _ = self.offset_spawn_from_parent(app, oid, &parent, false);
             }
             SpawnPos::WlDefault(window, fallback_pid) => {
                 let Some((parent, has_app_id)) = app.wvr_server.as_ref().and_then(|wvr| {
@@ -1450,14 +1614,14 @@ impl<T> OverlayWindowManager<T> {
                 });
                 if let Some(parent_id) = parent_id
                     && self
-                        .offset_spawn_from_parent(app, oid, &OverlaySelector::Id(parent_id))
+                        .offset_spawn_from_parent(app, oid, &OverlaySelector::Id(parent_id), false)
                         .is_some()
                 {
                     return;
                 }
                 if let Some(parent_id) = self.spread_parent_for(oid, &app.input_state.hmd) {
-                    let _ =
-                        self.offset_spawn_from_parent(app, oid, &OverlaySelector::Id(parent_id));
+                    let parent = OverlaySelector::Id(parent_id);
+                    let _ = self.offset_spawn_from_parent(app, oid, &parent, false);
                 }
             }
         }
@@ -1488,6 +1652,7 @@ impl<T> OverlayWindowManager<T> {
         app: &mut AppState,
         oid: OverlayID,
         parent: &OverlaySelector,
+        inherit_scale: bool,
     ) -> Option<()> {
         let parent_id = self.id_by_selector(parent)?;
 
@@ -1506,11 +1671,9 @@ impl<T> OverlayWindowManager<T> {
         let overlay = self.overlays.get_mut(oid)?;
         let state = overlay.config.active_state.as_mut()?;
 
-        let child_scale = scalar_scale(&overlay.config.default_state.transform);
-        let spawn_transform =
-            spawn_transform_from_parent(&parent_transform, &app.input_state.hmd, child_scale);
+        state.transform =
+            spawn_transform_from_parent(&parent_transform, &app.input_state.hmd, inherit_scale);
 
-        state.transform = spawn_transform;
         save_transform(state, app);
         overlay.config.dirty = true;
 
@@ -1581,6 +1744,20 @@ impl<T> OverlayWindowManager<T> {
                 } else {
                     PendingPlacement::Default
                 };
+            }
+        }
+    }
+
+    fn save_active_states(&mut self) {
+        let Some(current_set) = self.current_set else {
+            return;
+        };
+
+        let ws = &mut self.sets[current_set];
+        for (id, data) in self.overlays.iter_mut().filter(|(_, d)| !d.config.global) {
+            if let Some(state) = data.config.active_state.take() {
+                log::debug!("{}: active_state → ws{}", data.config.name, current_set);
+                ws.overlays.insert(id, state);
             }
         }
     }
@@ -1681,15 +1858,7 @@ impl<T> OverlayWindowManager<T> {
             self.seat_anchor(app);
         }
 
-        if let Some(current_set) = self.current_set.as_ref() {
-            let ws = &mut self.sets[*current_set];
-            for (id, data) in self.overlays.iter_mut().filter(|(_, d)| !d.config.global) {
-                if let Some(state) = data.config.active_state.take() {
-                    log::debug!("{}: active_state → ws{}", data.config.name, current_set);
-                    ws.overlays.insert(id, state);
-                }
-            }
-        }
+        self.save_active_states();
 
         if let Some(new_set) = new_set {
             let mut num_overlays = 0;

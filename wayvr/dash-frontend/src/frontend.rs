@@ -338,9 +338,11 @@ impl<T: 'static> Frontend<T> {
 			config_change_kind: &mut config_change_kind,
 		})?;
 
-		if let context_menu::TickResult::Action(action) = self.context_menu_power.tick(&mut self.layout, &mut self.state)? {
+		if let context_menu::TickResult::Action(action) = self.context_menu_power.tick(&mut self.layout, &mut self.state)?
+			&& let context_menu::Action::Named(action) = action
+		{
 			self.process_power_action(&action, params.data);
-		}
+		};
 
 		{
 			// always 30 times per second
@@ -380,7 +382,7 @@ impl<T: 'static> Frontend<T> {
 				format!("{hours:02}:{minutes:02}")
 			};
 
-			label.set_text(&mut common, Translation::from_raw_text(&text));
+			label.set_text(&mut common, Translation::from_raw_text(text));
 		}
 
 		Ok(())
@@ -674,7 +676,7 @@ impl<T: 'static> Frontend<T> {
 		let _ = std::process::Command::new("xdg-open").arg(url.as_ref()).spawn();
 		self
 			.tasks
-			.push(FrontendTask::PushToast(Translation::from_raw_text_string(format!(
+			.push(FrontendTask::PushToast(Translation::from_raw_text(format!(
 				"Opened URL: {}",
 				url
 			))));
@@ -684,7 +686,7 @@ impl<T: 'static> Frontend<T> {
 		if let Err(e) = Command::new(command).args(args).spawn() {
 			self
 				.tasks
-				.push(FrontendTask::PushToast(Translation::from_raw_text_string(format!(
+				.push(FrontendTask::PushToast(Translation::from_raw_text(format!(
 					"Failed to launch command: {e}"
 				))))
 		};

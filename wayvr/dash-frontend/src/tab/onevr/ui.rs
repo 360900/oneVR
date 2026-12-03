@@ -85,7 +85,7 @@ impl<'a> Ui<'a> {
 	) -> anyhow::Result<WidgetID> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		extra(&mut params);
 		self.instantiate(template, parent, params)?;
 		self.state.get_widget_id(&id)
@@ -146,7 +146,7 @@ impl<'a> Ui<'a> {
 	fn label(&mut self, template: &str, parent: WidgetID, text: Text, size: u32, color: &str) -> anyhow::Result<()> {
 		let mut params = TemplateParams::new();
 		text.insert(&mut params);
-		params.insert_rc("size", size.to_string().into());
+		params.insert("size", size.to_string());
 		params.insert("color", color);
 		self.instantiate(template, parent, params)
 	}
@@ -265,7 +265,7 @@ impl<'a> Ui<'a> {
 	) -> anyhow::Result<Rc<ComponentCheckbox>> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		text.insert(&mut params);
 		params.insert("checked", if checked { "1" } else { "0" });
 		self.instantiate("ToggleText", parent, params)?;
@@ -309,11 +309,11 @@ impl<'a> Ui<'a> {
 			value,
 		);
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
-		params.insert_rc("min", min.to_string().into());
-		params.insert_rc("max", max.to_string().into());
-		params.insert_rc("step", step.to_string().into());
-		params.insert_rc("value", start.get().to_string().into());
+		params.insert("id", id.as_str());
+		params.insert("min", min.to_string());
+		params.insert("max", max.to_string());
+		params.insert("step", step.to_string());
+		params.insert("value", start.get().to_string());
 		self.instantiate("Slider", column, params)?;
 		let slider = self.state.fetch_component_as::<ComponentSlider>(&id)?;
 		slider.on_value_changed(Box::new(move |_common, e| on_change(e.value)));
@@ -350,7 +350,7 @@ impl<'a> Ui<'a> {
 	) -> anyhow::Result<Rc<ComponentButton>> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		text.insert(&mut params);
 		params.insert("icon", icon);
 		params.insert("color", color);
@@ -373,7 +373,7 @@ impl<'a> Ui<'a> {
 	) -> anyhow::Result<Rc<ComponentButton>> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		params.insert("text", text);
 		params.insert("icon", icon);
 		self.instantiate("Choice", parent, params)?;
@@ -395,7 +395,7 @@ impl<'a> Ui<'a> {
 	) -> anyhow::Result<Rc<ComponentButton>> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		params.insert("icon", icon);
 		params.insert("tooltip", tooltip);
 		self.instantiate("IconButton", parent, params)?;
@@ -418,7 +418,7 @@ impl<'a> Ui<'a> {
 	) -> anyhow::Result<()> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		params.insert("icon", icon);
 		params.insert("tooltip", tooltip);
 		self.instantiate("IconButton", parent, params)?;
@@ -434,7 +434,7 @@ impl<'a> Ui<'a> {
 	pub fn editbox(&mut self, parent: WidgetID, text: &str) -> anyhow::Result<Rc<ComponentEditBox>> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		params.insert("text", text);
 		self.instantiate("EditBox", parent, params)?;
 		self.state.fetch_component_as::<ComponentEditBox>(&id)
@@ -450,7 +450,7 @@ impl<'a> Ui<'a> {
 	) -> anyhow::Result<Rc<ComponentButton>> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		params.insert("translation", translation);
 		params.insert("icon", icon);
 		self.instantiate("ActionButton", parent, params)?;
@@ -467,7 +467,7 @@ impl<'a> Ui<'a> {
 		let value_id = self.id();
 		let mut params = TemplateParams::new();
 		params.insert("translation", translation);
-		params.insert("value_id", &value_id);
+		params.insert("value_id", value_id.as_str());
 		self.instantiate("Stat", parent, params)?;
 		self.state.get_widget_id(&value_id)
 	}
@@ -481,10 +481,10 @@ impl<'a> Ui<'a> {
 	) -> anyhow::Result<Rc<ComponentBarGraph>> {
 		let id = self.id();
 		let mut params = TemplateParams::new();
-		params.insert("id", &id);
+		params.insert("id", id.as_str());
 		params.insert("name", translation);
 		params.insert("unit", unit);
-		params.insert_rc("limit_max", limit_max.to_string().into());
+		params.insert("limit_max", limit_max.to_string());
 		self.instantiate("Graph", parent, params)?;
 		self.state.fetch_component_as::<ComponentBarGraph>(&id)
 	}
@@ -513,19 +513,19 @@ impl<'a> Ui<'a> {
 		on_open: impl Fn(context_menu::Position, Vec<context_menu::Cell>) + 'static,
 	) -> anyhow::Result<()> {
 		let id = self.id();
-		let mut params = TemplateParams::new();
-		params.insert("translation", translation);
-		params.insert_rc("min_width", min_width.to_string().into());
 		wgui_simple::mount_dropdown(wgui_simple::MountDropdownParams {
 			layout: self.layout,
 			parser_state: self.state,
 			doc_params: &self.doc,
 			parent,
-			id,
-			params,
+			id_label: &id,
+			text: None,
+			translation: Some(translation),
+			tooltip: None,
+			min_width: Some(min_width as f32),
 			current_text: current,
 			cells,
-			on_open: Box::new(on_open),
+			on_open: Box::new(move |e| on_open(context_menu::Position::Widget(e.widget), e.cells.to_vec())),
 			sprite_src: None,
 		})
 	}
@@ -560,7 +560,7 @@ impl ViewTrait for PopupContent {
 
 pub fn menu_cell(action: String, title: Translation) -> context_menu::Cell {
 	context_menu::Cell::Button(context_menu::Button {
-		action_name: Some(action.into()),
+		action: context_menu::Action::Named(action.into()),
 		title,
 		..Default::default()
 	})

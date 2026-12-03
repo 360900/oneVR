@@ -7,6 +7,10 @@ license = "GPL-3.0-only"
 authors = ["galister", "oo8dev"]
 repository = "https://github.com/wlx-team/wayvr"
 
+[features]
+default = ["monado"]
+monado = []
+
 [dependencies]
 onevr-common = { path = "../onevr-common" }
 wayvr-ipc = { path = "../wayvr-ipc", default-features = false }
@@ -15,6 +19,7 @@ wlx-common = { path = "../wlx-common" }
 
 anyhow.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 derive_more.workspace = true
 glam = { workspace = true, features = ["mint", "serde"] }
 log.workspace = true
@@ -28,10 +33,4 @@ uuid.workspace = true
 xdg.workspace = true
 
 keyvalues-parser = "0.2.4"
-lz4_flex = { version = "0.13.1", features = ["frame"] }
 rand = "0.10.2"
-ureq = "3.3.0"
-
-[features]
-default = ["monado"]
-monado = []

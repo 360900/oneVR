@@ -9,6 +9,7 @@ use std::{
 
 use anyhow::Context;
 use wgui::{
+    assets::AssetPathRc,
     components::button::ComponentButton,
     event::{
         CallbackData, CallbackMetadata, EventCallback, EventListenerKind, MouseButtonIndex,
@@ -225,8 +226,12 @@ pub(super) fn setup_custom_button<S: 'static>(
                         const PREFIX: &str = "_context_";
                         #[allow(clippy::manual_strip)]
                         if attrib.starts_with(PREFIX) {
-                            template_params.insert_rc(attrib[PREFIX.len()..].into(), value.clone());
+                            template_params.insert(&attrib[PREFIX.len()..], value.clone());
                         }
+                    }
+
+                    for (k, v) in &parser_state.data.var_map {
+                        template_params.insert(k.clone(), v.clone());
                     }
 
                     let template_name: Rc<str> = template_name.into();
@@ -613,7 +618,7 @@ pub(super) fn setup_custom_button<S: 'static>(
                         );
                         Toast::new(
                             ToastTopic::System,
-                            Some(Translation::from_raw_text_string(text)),
+                            Some(Translation::from_raw_text(text)),
                             Translation::from_translation_key("TOAST.ONE_CONTROLLER_ON_FLOOR"),
                         )
                         .with_timeout(1.0)
@@ -710,9 +715,29 @@ pub(super) fn setup_custom_button<S: 'static>(
                     })
                 }
                 "::ShellExec" => {
+                    let root_dir = if parser_state.version.check_min(2)
+                        && let AssetPathRc::File(ref path) = parser_state.root_dir
+                    {
+                        Some(path.clone())
+                    } else {
+                        None
+                    };
+
+                    let exec = args.fold(String::new(), |c, n| {
+                        if let Some(root_dir) = root_dir.as_ref()
+                            && let Some(prefixed) = n.strip_prefix("@/")
+                        {
+                            let path = root_dir.join(prefixed);
+                            let n = path.to_string_lossy();
+                            c + " " + n.as_ref()
+                        } else {
+                            c + " " + n
+                        }
+                    });
+
                     let state = Rc::new(ShellButtonState {
                         button: button.clone(),
-                        exec: args.fold(String::new(), |c, n| c + " " + n),
+                        exec,
                         mut_state: RefCell::new(ShellButtonMutableState::default()),
                     });
 

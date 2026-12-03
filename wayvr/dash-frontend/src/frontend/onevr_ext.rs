@@ -180,9 +180,7 @@ impl<T: 'static> Frontend<T> {
 		if let Err(e) = result {
 			self
 				.tasks
-				.push(FrontendTask::PushToast(Translation::from_raw_text_string(
-					e.to_string(),
-				)));
+				.push(FrontendTask::PushToast(Translation::from_raw_text(e.to_string())));
 		}
 	}
 
@@ -198,7 +196,7 @@ impl<T: 'static> Frontend<T> {
 			"ONEVR.OFFLINE"
 		};
 		let message = match self.interface.onevr_state(data).map(|s| s.link) {
-			Some(Link::Online) => Translation::from_raw_text_string(e.to_string()),
+			Some(Link::Online) => Translation::from_raw_text(e.to_string()),
 			Some(Link::Foreign) => Translation::from_translation_key("ONEVR.FOREIGN"),
 			Some(Link::NoBus | Link::ServerAbsent) | None => Translation::from_translation_key(not_running),
 		};
@@ -225,7 +223,7 @@ impl<T: 'static> Frontend<T> {
 			.i18n()
 			.translate_and_replace("ONEVR.RUNNING.STOP_CONFIRM", ("{NAME}", name));
 		let task = FrontendTask::OneVr(OneVrRequest::StopApplication(id));
-		self.onevr_confirm_text(Translation::from_raw_text_string(text), task);
+		self.onevr_confirm_text(Translation::from_raw_text(text), task);
 	}
 
 	/// [`Self::onevr_confirm_task`] for a message built at runtime, such as Stop's, which names the app

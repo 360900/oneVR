@@ -3,6 +3,7 @@ use glam::Affine3A;
 use idmap::IdMap;
 use serde::{Deserialize, Serialize};
 use smallvec::{SmallVec, smallvec};
+#[cfg(feature = "pipewire")]
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use wgui::theme::WguiTheme;
 use wgui::{gfx::WGfx, globals::WguiGlobals, renderer::context::SharedContext as WSharedContext};
 #[cfg(feature = "pipewire")]
 use wlx_capture::pipewire::ScreenCastManager;
+#[cfg(feature = "pipewire")]
 use wlx_common::config::PwTokenMap;
 use wlx_common::{
     audio,
@@ -29,8 +31,8 @@ use crate::subsystem::notifications::{NotificationEvent, NotificationManager};
 #[cfg(feature = "osc")]
 use crate::subsystem::osc::OscSender;
 
-#[cfg(feature = "whisper")]
-use crate::subsystem::whisper_stt::WhisperStt;
+use crate::overlays::osd::OsdState;
+use crate::subsystem::stt::SttSession;
 use crate::{
     backend::{input::InputState, task::TaskContainer},
     graphics::WGfxExtras,
@@ -46,6 +48,7 @@ pub struct AppState {
     pub session: AppSession,
     pub tasks: TaskContainer,
     pub toast_queue: ToastQueue,
+    pub osd: OsdState,
 
     pub gfx: Arc<WGfx>,
     pub gfx_extras: WGfxExtras,
@@ -84,8 +87,7 @@ pub struct AppState {
     pub wvr_server: Option<WvrServerState>,
     pub desktop_session: Option<XdgDesktopSession>,
 
-    #[cfg(feature = "whisper")]
-    pub whisper_sst: Option<WhisperStt>,
+    pub stt: Option<SttSession>,
 
     #[cfg(feature = "openxr")]
     pub monado_state: Option<backend::openxr::monado_state::MonadoState>,
@@ -219,14 +221,12 @@ impl AppState {
 
         let executor = wlx_common::async_executor::create_local();
 
-        #[cfg(feature = "whisper")]
-        {
-            feats.whisper = true;
-        }
+        feats.whisper = cfg!(feature = "whisper");
 
         let mut app_state = Self {
             tasks,
             toast_queue: ToastQueue::default(),
+            osd: Default::default(),
             gfx,
             gfx_extras,
             hid_provider,
@@ -252,8 +252,7 @@ impl AppState {
 
             wvr_server,
             desktop_session: dbus_session,
-            #[cfg(feature = "whisper")]
-            whisper_sst: None,
+            stt: None,
 
             #[cfg(feature = "openxr")]
             monado_state: None,
@@ -318,16 +317,9 @@ impl AppState {
             self.notifications.notification_closed(id, 1);
         }
 
-        #[cfg(feature = "whisper")]
-        {
-            if self
-                .whisper_sst
-                .as_ref()
-                .is_some_and(WhisperStt::should_unload)
-            {
-                log::info!("Unloading Whisper model due to timeout");
-                self.whisper_sst = None;
-            }
+        if self.stt.as_ref().is_some_and(SttSession::should_unload) {
+            log::info!("Unloading STT engine due to timeout");
+            self.stt = None;
         }
     }
 }

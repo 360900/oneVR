@@ -584,7 +584,7 @@ impl App {
 			self
 				.frontend
 				.tasks
-				.push(FrontendTask::PushToast(Translation::from_raw_text_string(text)));
+				.push(FrontendTask::PushToast(Translation::from_raw_text(text)));
 		}
 		let result = self.frontend.update(FrontendUpdateParams {
 			data: &mut (),

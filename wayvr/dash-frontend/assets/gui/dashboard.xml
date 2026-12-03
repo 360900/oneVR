@@ -22,7 +22,7 @@
 
   <!-- id, tooltip, src_builtin -->
   <template name="BottomButton">
-    <Button color="background(transparent)" border_color="background(transparent)" tooltip_side="top" id="${id}" tooltip="${tooltip}">
+    <Button color="canvas(transparent)" border_color="canvas(transparent)" tooltip_side="top" id="${id}" tooltip="${tooltip}">
       <sprite src_builtin="${src_builtin}" width="24" height="24" margin="8" />
     </Button>
   </template>

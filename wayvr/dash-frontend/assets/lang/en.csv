@@ -103,6 +103,7 @@ APP_SETTINGS.CLICK_FREEZE_TIME_MS,Click freeze time (ms),Slider/numeric input in
 APP_SETTINGS.CLICK_FREEZE_TIME_MS_HELP,Helps with double-click precision,Tooltip for the click freeze time setting.
 APP_SETTINGS.CLOCK_12H,12-hour clock,Checkbox label in Settings > Look & Feel tab. Toggles between 12-hour and 24-hour time display.
 APP_SETTINGS.CONTROLS,Controls,Category header in Settings. Groups input/controller-related settings.
+APP_SETTINGS.CUSTOM_OVERLAYS,Custom Overlays,Category header in Settings > Overlays tab. Groups toggles for user-provided custom panels.
 APP_SETTINGS.DELETE_ALL_CONFIGS,Wipe configuration,Button label in Settings > Troubleshooting tab. Removes all configuration files from conf.d.
 APP_SETTINGS.DELETE_ALL_CONFIGS_HELP,Remove all configuration files from conf.d,Tooltip explaining the Wipe configuration button.
 APP_SETTINGS.DOUBLE_CURSOR_FIX,Double cursor fix,Checkbox label in Settings > Miscellaneous tab. Enables a workaround for systems that show two cursors.
@@ -146,6 +147,12 @@ APP_SETTINGS.LENS_SEPARATION_MM,Lens separation (mm),"Distance between lens, in 
 APP_SETTINGS.KEYBOARD_MIDDLE_CLICK,Keyboard middle click,Dropdown label in Settings > Features tab. Selects the modifier key used for middle-click when typing with the laser pointer.
 APP_SETTINGS.KEYBOARD_MIDDLE_CLICK_HELP,"Modifier to use when typing
 with purple laser",Tooltip for the keyboard middle-click setting.
+APP_SETTINGS.KEYBOARD_MODEL,Keyboard model,"Dropdown box for the physical keyboard layout (ANSI, ISO, JIS, etc) used by the on-screen keyboard."
+APP_SETTINGS.KEYBOARD_LAYOUT,Keyboard layout,"Keyboard layout editor (for selecting between qwerty/colemak/dvorak/etc or languages)"
+APP_SETTINGS.ACTIVE_LIST,Active,"List title of active entities"
+APP_SETTINGS.AVAILABLE_LIST,Available,"List title of available entities"
+APP_SETTINGS.OPTION.CUSTOM,Custom,"Dropdown option for the keyboard model. Uses a custom keyboard layout defined in keyboard.yaml in the config folder."
+APP_SETTINGS.SELECT_TIMEZONE,Select timezone,Window title
 APP_SETTINGS.SOUND,Sound,Category name in general settings tab
 APP_SETTINGS.KEYBOARD_SOUND_ENABLED,Keyboard sounds,Checkbox label in Settings > Features tab. Enables or disables typing sounds when using the on-screen keyboard.
 APP_SETTINGS.LANGUAGE,Language,Dropdown label in Settings > Look & Feel tab. Selects the UI language.
@@ -197,6 +204,7 @@ APP_SETTINGS.OPTION.WL_VIRTUAL_HELP,"Send events to the Wayland compositor using
 zwlr_virtual_pointer and zwp_virtual_keyboard.
 Only works reliably on some desktops.
 Does NOT work on KDE, GNOME or COSMIC.",Tooltip for the Wayland virtual input option.
+APP_SETTINGS.OPEN_CUSTOMIZATION_GUIDE,Open customization guide in browser,Button label in Settings > Overlays tab. Opens the custom panel customization guide in a web browser.
 APP_SETTINGS.OVERLAYS,Overlays,Setting category name (plural). Previously translated as ${DEFINITIONS.OVERLAY}.
 APP_SETTINGS.POINTER_ACCELERATION,Mouse acceleration,Checkbox/dropdown in Settings > Features tab. Toggles adaptive mouse acceleration (on) or constant speed (off).
 APP_SETTINGS.POINTER_ACCELERATION_HELP,"On: Adaptive mouse acceleration
@@ -265,6 +273,10 @@ Larger models produce more accurate
 results, but consume more VRAM.",Tooltip for the speech-to-text model dropdown.
 APP_SETTINGS.SPEECH_TO_TEXT,"Speech to text","Category header in Settings"
 APP_SETTINGS.WHISPER_GPU_SELECT,"Select GPU","A list of GPUs the user can select from"
+APP_SETTINGS.STT_PROVIDER,Speech-to-text provider,Dropdown label in Settings > General tab. Selects which speech-to-text backend to use.
+APP_SETTINGS.STT_PROVIDER_HELP,Choose how speech is transcribed,Tooltip for the speech-to-text provider dropdown.
+APP_SETTINGS.OPTION.STT_WHISPER,Whisper (local),Dropdown option for the speech-to-text provider. Runs the Whisper model on this machine.
+APP_SETTINGS.OPTION.STT_WEB_API,Web API (set in config file),Dropdown option for the speech-to-text provider. Sends audio to a remote transcription API endpoint.
 APP_SETTINGS.TUTORIAL,Tutorial,Tooltip for tutorial button in the main screen.
 APP_SETTINGS.GRID_OPACITY,Floor grid opacity,Slider in Settings > Skybox tab. Controls the opacity of the floor grid when skybox is enabled.
 APP_SETTINGS.GRID_OPACITY_HELP,Opacity of the floor grid when the skymap is enabled,"Tooltip for the floor grid opacity slider. ""Skymap"" was previously translated as ""${DEFINITIONS.SKYMAP}""."

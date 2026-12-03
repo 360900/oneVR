@@ -606,7 +606,7 @@ impl DashInterface<AppState> for DashInterfaceLive {
         Ok(())
     }
 
-    #[allow(unreachable_patterns)]
+    #[allow(unreachable_patterns, unused_variables)]
     fn backend_task(&mut self, app: &mut AppState, mode: DashBackendTask) -> anyhow::Result<()> {
         #[cfg(feature = "openvr")]
         if app.feats.xr_backend.is_open_vr() {
@@ -648,6 +648,30 @@ impl DashInterface<AppState> for DashInterfaceLive {
                 data.tasks
                     .enqueue(TaskType::Overlay(OverlayTask::GlobalChange(
                         GlobalChange::Settings,
+                    )));
+            }
+            ConfigChangeKind::KeyboardModel => {
+                data.tasks
+                    .enqueue(TaskType::Overlay(OverlayTask::GlobalChange(
+                        GlobalChange::RecreateKeyboard,
+                    )));
+            }
+            ConfigChangeKind::WatchContents => {
+                data.tasks
+                    .enqueue(TaskType::Overlay(OverlayTask::GlobalChange(
+                        GlobalChange::RecreateWatch,
+                    )));
+            }
+            ConfigChangeKind::KeyboardLayouts => {
+                data.tasks
+                    .enqueue(TaskType::Overlay(OverlayTask::GlobalChange(
+                        GlobalChange::KeyboardLayoutsChanged,
+                    )));
+            }
+            ConfigChangeKind::CustomPanel(name) => {
+                data.tasks
+                    .enqueue(TaskType::Overlay(OverlayTask::GlobalChange(
+                        GlobalChange::CustomPanel(name),
                     )));
             }
             ConfigChangeKind::EnvironmentBlend => {

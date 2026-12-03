@@ -104,7 +104,7 @@ fn new_panel(app: &mut AppState) -> anyhow::Result<OverlayWindowConfig> {
                     .and_then(|link| link.state().latest_stats())
                     .map_or_else(|| "-".to_string(), field);
                 if let Some(label) = data.obj.get_as_mut::<WidgetLabel>() {
-                    label.set_text(common, Translation::from_raw_text_string(text));
+                    label.set_text(common, Translation::from_raw_text(text));
                 }
                 Ok(EventResult::Pass)
             }),

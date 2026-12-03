@@ -119,7 +119,7 @@ fn mount_multi_selector(params: MultiSelectorParams) -> anyhow::Result<()> {
 		let (_, button) = components::button::construct(
 			params.ess,
 			components::button::Params {
-				text: Some(Translation::from_raw_text(&cell.display_text)),
+				text: Some(Translation::from_raw_text(cell.display_text.as_str())),
 				sprite_src: Some(strip_path_as(AssetPathSource::BuiltIn, cell.icon_path_builtin).unwrap()),
 				color,
 				..Default::default()
@@ -189,6 +189,7 @@ fn is_card_mentioning_hmd(card: &pactl_wrapper::Card) -> bool {
 	does_string_mention_hmd_sink(&card.properties.device_name)
 }
 
+#[allow(clippy::needless_bool)]
 fn is_source_mentioning_hmd(source: &pactl_wrapper::Source) -> bool {
 	if let Some(source_card_name) = &source.properties.card_name
 		&& does_string_mention_hmd_source(source_card_name)
@@ -738,8 +739,8 @@ impl View {
 		let disp_name = get_profile_display_name(&params.card.active_profile, params.card);
 
 		let mut par = TemplateParams::new();
-		par.insert("card_name", desc);
-		par.insert("profile_name", &disp_name.name);
+		par.insert("card_name", desc.as_str());
+		par.insert("profile_name", disp_name.name.as_str());
 
 		let data = self
 			.state
@@ -764,7 +765,7 @@ impl View {
 		let mut par = TemplateParams::new();
 
 		if let Some(disp) = &params.disp {
-			par.insert("device_name", &disp.name);
+			par.insert("device_name", disp.name.as_str());
 			par.insert("device_icon", disp.icon_path);
 		} else {
 			let icon_path = if params.device_desc.contains("oneVR") {
@@ -773,7 +774,7 @@ impl View {
 				"@/dashboard/binary.svg"
 			};
 
-			par.insert("device_name", &params.device_desc);
+			par.insert("device_name", params.device_desc.as_str());
 			par.insert("device_icon", icon_path);
 		}
 

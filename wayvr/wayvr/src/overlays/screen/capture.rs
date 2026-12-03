@@ -1237,25 +1237,24 @@ fn extent_from_format(fmt: FrameFormat, config: &GeneralConfig) -> [u32; 2] {
     };
 
     // screens above a certain resolution will have severe aliasing
-    let height_limit = if config.screen_render_down {
+    let axis_limit = if config.screen_render_down {
         u32::from(config.screen_max_height.min(2560))
     } else {
         2560
     };
 
-    // oneVR: the limit is on the shorter side, the height of a landscape screen, so a portrait
-    // one keeps as many pixels instead of coming out a lot blurrier
-    let short = width.min(height);
-    if short <= height_limit {
-        return [width, height];
+    if width <= height {
+        let w = width.min(axis_limit);
+        let h = (height as f32 / width as f32 * w as f32) as u32;
+        [w, h]
+    } else {
+        let h = height.min(axis_limit);
+        let w = (width as f32 / height as f32 * h as f32) as u32;
+        [w, h]
     }
-    let scale = height_limit as f32 / short as f32;
-    [
-        ((width as f32 * scale) as u32).max(1),
-        ((height as f32 * scale) as u32).max(1),
-    ]
 }
 
+#[cfg(any(feature = "wayland", feature = "x11", feature = "pipewire"))]
 macro_rules! new_wlx_capture {
     ($app:expr, $capture:expr) => {{
         if $app.gfx.has_capture_queue() {
@@ -1271,4 +1270,5 @@ macro_rules! new_wlx_capture {
     }};
 }
 
+#[cfg(any(feature = "wayland", feature = "x11", feature = "pipewire"))]
 pub(super) use new_wlx_capture;

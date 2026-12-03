@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use wayvr_ipc::{
 	packet_client::WvrProcessLaunchParams,
 	packet_server::{WvrProcess, WvrProcessHandle, WvrWindow, WvrWindowHandle},
@@ -155,12 +156,17 @@ pub trait DashInterface<T> {
 	}
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 pub enum ConfigChangeKind {
 	OverlayConfig,
 	EnvironmentBlend,
 	WguiColorPaletteChange,
 	WvrServerConfig,
+	KeyboardModel,
+	KeyboardLayouts,
+	WatchContents,
+	/// Custom panel was added/removed
+	CustomPanel(Arc<str>),
 	/// Marks the config for saving but doesn't notify any components
 	#[default]
 	Other,

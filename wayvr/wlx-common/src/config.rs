@@ -9,6 +9,7 @@ use wgui::drawing::{self, HsvColor};
 
 use crate::{
 	astr_containers::{AStrMap, AStrSet},
+	keyboard::KeyboardModel,
 	locale::{self},
 	overlays::{BackendAttribValue, ToastDisplayMethod, ToastTopic},
 	windowing::OverlayWindowState,
@@ -134,6 +135,16 @@ pub enum HandsfreeAltTab {
 	Hmd,
 	#[strum(props(Translation = "APP_SETTINGS.OPTION.EYE_ONLY"))]
 	EyeTracking,
+}
+
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, AsRefStr, EnumString, EnumProperty, VariantArray)]
+pub enum SttProviderKind {
+	#[default]
+	#[strum(props(Translation = "APP_SETTINGS.OPTION.STT_WHISPER"))]
+	WhisperStt,
+
+	#[strum(props(Translation = "APP_SETTINGS.OPTION.STT_WEB_API"))]
+	WebApiStt,
 }
 
 impl From<HandsfreeAltTab> for HandsfreePointer {
@@ -329,6 +340,9 @@ pub struct GeneralConfig {
 
 	#[serde(default)]
 	pub keyboard_layouts: Vec<Arc<str>>,
+
+	#[serde(default)]
+	pub keyboard_model: KeyboardModel,
 
 	#[serde(default)]
 	pub attribs: AStrMap<Vec<BackendAttribValue>>,
@@ -539,6 +553,21 @@ pub struct GeneralConfig {
 	pub whisper_gpu: u32,
 
 	#[serde(default)]
+	pub stt_provider: SttProviderKind,
+
+	#[serde(default)]
+	pub stt_provider_url: Option<Arc<str>>,
+
+	#[serde(default)]
+	pub stt_provider_key: Option<Arc<str>>,
+
+	#[serde(default)]
+	pub stt_provider_model: Option<Arc<str>>,
+
+	#[serde(default)]
+	pub whisper_recent_languages: Vec<Arc<str>>,
+
+	#[serde(default)]
 	pub snap_angle_deg: f32,
 
 	#[serde(default = "def_true")]
@@ -595,6 +624,7 @@ pub enum SettingType {
 	InvertScrollDirectionX,
 	InvertScrollDirectionY,
 	KeyboardMiddleClick,
+	KeyboardModel,
 	KeyboardSoundEnabled,
 	Language,
 	LeftHandedMouse,
@@ -622,6 +652,7 @@ pub enum SettingType {
 	SpaceGravityGravity,
 	SpaceGravityGroundFriction,
 	SpaceRotateUnlocked,
+	SttProvider,
 	UiAnimationSpeed,
 	UprightScreenFix,
 	UsePassthrough,

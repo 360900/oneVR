@@ -181,7 +181,10 @@
 			"UINPUT_HELP": "Usa el módulo uinput para emular un dispositivo.\nFunciona bien en la mayoría de los escritorios.",
 			"EVDEV_HELP": "Captura los dispositivos de entrada para uso exclusivo.\nTu usuario debe pertenecer al grupo \"input\".",
 			"WL_VIRTUAL": "Entrada virtual de Wayland",
-			"WL_VIRTUAL_HELP": "Envía eventos al compositor Wayland usando\nzwlr_virtual_pointer y zwp_virtual_keyboard.\nSolo funciona de forma fiable en algunos escritorios.\nNO funciona en KDE, GNOME o COSMIC."
+			"WL_VIRTUAL_HELP": "Envía eventos al compositor Wayland usando\nzwlr_virtual_pointer y zwp_virtual_keyboard.\nSolo funciona de forma fiable en algunos escritorios.\nNO funciona en KDE, GNOME o COSMIC.",
+			"CUSTOM": "Personalizado",
+			"STT_WHISPER": "Whisper (local)",
+			"STT_WEB_API": "API web (configurado en el archivo de configuración)"
 		},
 		"POINTER_ACCELERATION": "Aceleración del ratón",
 		"POINTER_ACCELERATION_HELP": "Act.: Aceleración adaptativa del ratón\nDesact.: Velocidad constante",
@@ -269,7 +272,16 @@
 		"OVERLAYS": "Superposiciones",
 		"SHOW_GRAB_HELP": "Mostrar ayuda de agarre",
 		"WATCH": "Reloj",
-		"VARIOUS": "Varios"
+		"VARIOUS": "Varios",
+		"KEYBOARD_MODEL": "Modelo de teclado",
+		"KEYBOARD_LAYOUT": "Distribución del teclado",
+		"ACTIVE_LIST": "Activos",
+		"AVAILABLE_LIST": "Disponibles",
+		"CUSTOM_OVERLAYS": "Overlays personalizados",
+		"SELECT_TIMEZONE": "Seleccionar zona horaria",
+		"OPEN_CUSTOMIZATION_GUIDE": "Abrir guía de personalización en el navegador",
+		"STT_PROVIDER": "Proveedor de voz a texto",
+		"STT_PROVIDER_HELP": "Elige cómo se transcribe el habla"
 	},
 	"APPLICATION_LAUNCHER": "Lanzador de aplicaciones",
 	"APPLICATION_STARTED": "Aplicación iniciada",

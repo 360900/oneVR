@@ -395,7 +395,7 @@ pub fn tick(app: &mut AppState) {
                     MessageKind::Urgent => ToastTopic::Priority,
                     MessageKind::Error => ToastTopic::Error,
                 };
-                let body = Translation::from_raw_text_string(message.text);
+                let body = Translation::from_raw_text(message.text);
                 (topic, Translation::from_raw_text("oneVR"), body)
             }
             // what failed, and why
@@ -408,7 +408,7 @@ pub fn tick(app: &mut AppState) {
                 };
                 let body = match failure {
                     Failure::Known(reason) => Translation::from_translation_key(reason.key()),
-                    Failure::Other(text) => Translation::from_raw_text_string(text),
+                    Failure::Other(text) => Translation::from_raw_text(text),
                 };
                 (topic, title, body)
             }

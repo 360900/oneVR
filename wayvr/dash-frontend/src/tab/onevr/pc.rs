@@ -301,7 +301,7 @@ impl<T: 'static> Tab<T> for TabOneVrPc<T> {
 				Task::OpenMenu(position, cells) => self.context_menu.open(context_menu::OpenParams {
 					on_custom_attribs: None,
 					position,
-					blueprint: Blueprint::Cells(cells),
+					blueprint: Blueprint::Cells(Rc::new(cells)),
 				}),
 				Task::PerfOverlay(visible) => frontend.interface.onevr_set_perf_overlay(data, visible),
 				Task::LoginItem(enable) => {
@@ -309,7 +309,7 @@ impl<T: 'static> Tab<T> for TabOneVrPc<T> {
 						log::warn!("Couldn't change the login item: {e}");
 						frontend
 							.tasks
-							.push(FrontendTask::PushToast(Translation::from_raw_text_string(format!(
+							.push(FrontendTask::PushToast(Translation::from_raw_text(format!(
 								"{}: {e}",
 								frontend.globals.i18n().translate("ONEVR.PC.LOGIN_ITEM_FAILED")
 							))));
@@ -320,7 +320,7 @@ impl<T: 'static> Tab<T> for TabOneVrPc<T> {
 				Task::Copy(text) => {
 					let message = match frontend.interface.clipboard_set_text(data, &text) {
 						Ok(()) => Translation::from_translation_key("ONEVR.PC.COPIED"),
-						Err(e) => Translation::from_raw_text_string(e.to_string()),
+						Err(e) => Translation::from_raw_text(e.to_string()),
 					};
 					frontend.tasks.push(FrontendTask::PushToast(message));
 				}
@@ -357,7 +357,8 @@ impl<T: 'static> Tab<T> for TabOneVrPc<T> {
 			self.send_server(frontend, data);
 		}
 
-		if let TickResult::Action(name) = self.context_menu.tick(&mut frontend.layout, &mut self.state)?
+		if let TickResult::Action(context_menu::Action::Named(name)) =
+			self.context_menu.tick(&mut frontend.layout, &mut self.state)?
 			&& let Some(change) = parse_action(&name)
 		{
 			self.tasks.push(Task::Server(change));
@@ -375,7 +376,7 @@ impl<T: 'static> Tab<T> for TabOneVrPc<T> {
 					.translate_and_replace("ONEVR.PC.FIX_FAILED", ("{ERROR}", error));
 				frontend
 					.tasks
-					.push(FrontendTask::PushToast(Translation::from_raw_text_string(text)));
+					.push(FrontendTask::PushToast(Translation::from_raw_text(text)));
 			}
 			self.checks = Some(result);
 			self.checks_running = None;
@@ -523,7 +524,7 @@ fn set_stages(layout: &mut Layout, graphs: &Graphs, stats: Option<&HeadsetStats>
 	let decoder = stats.and_then(HeadsetStats::slowest_decoder);
 	for (&id, (_, get)) in graphs.stages.iter().zip(LATENCY_STAGES) {
 		let text = decoder.map_or_else(|| "-".to_string(), |d| format!("{:.1} ms", get(d)));
-		ui::set_label(layout, id, Translation::from_raw_text_string(text));
+		ui::set_label(layout, id, Translation::from_raw_text(text));
 	}
 }
 

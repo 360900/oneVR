@@ -252,7 +252,7 @@ impl<T: 'static> Tab<T> for TabOneVrLibrary<T> {
 				Task::OpenMenu(position, cells) => self.context_menu.open(context_menu::OpenParams {
 					on_custom_attribs: None,
 					position,
-					blueprint: Blueprint::Cells(cells),
+					blueprint: Blueprint::Cells(Rc::new(cells)),
 				}),
 				Task::SetControllers(app_id, ty) => {
 					if let Err(e) = xrizer_apps::set_controller_type(app_id, ty) {
@@ -310,7 +310,8 @@ impl<T: 'static> Tab<T> for TabOneVrLibrary<T> {
 				}
 			}
 		}
-		if let TickResult::Action(name) = self.context_menu.tick(&mut frontend.layout, &mut self.state)?
+		if let TickResult::Action(context_menu::Action::Named(name)) =
+			self.context_menu.tick(&mut frontend.layout, &mut self.state)?
 			&& let Some(task) = parse_controllers_action(&name)
 				.or_else(|| parse_sort_action(&name))
 				.or_else(|| parse_remove_action(&name))
@@ -564,7 +565,7 @@ impl<T: 'static> TabOneVrLibrary<T> {
 			.translate_and_replace("ONEVR.LIBRARY.STARTING_TOAST", ("{NAME}", name));
 		frontend
 			.tasks
-			.push(FrontendTask::PushToast(Translation::from_raw_text_string(text)));
+			.push(FrontendTask::PushToast(Translation::from_raw_text(text)));
 		frontend.tasks.push(FrontendTask::PlaySound(SoundType::Launch));
 	}
 
@@ -892,7 +893,7 @@ impl<T: 'static> TabOneVrLibrary<T> {
 			cells.extend(options.iter().enumerate().map(|(index, option)| {
 				let mut cell = ui::menu_cell(
 					format!("{LAUNCH_ACTION_PREFIX}{};{}", app.id, option.key),
-					Translation::from_raw_text_string(option_label(option, index)),
+					Translation::from_raw_text(option_label(option, index)),
 				);
 				if let context_menu::Cell::Button(button) = &mut cell
 					&& chosen.as_ref() == Some(&option.key)
@@ -1163,7 +1164,7 @@ fn toast_error<T>(frontend: &Frontend<T>, key: &str, name: &str, e: &anyhow::Err
 	let text = text.replace("{NAME}", name).replace("{ERROR}", &format!("{e:#}"));
 	frontend
 		.tasks
-		.push(FrontendTask::PushToast(Translation::from_raw_text_string(text)));
+		.push(FrontendTask::PushToast(Translation::from_raw_text(text)));
 }
 
 /// An icon file the dashboard can draw

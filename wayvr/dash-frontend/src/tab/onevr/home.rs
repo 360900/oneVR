@@ -424,7 +424,7 @@ impl<T: 'static> TabOneVrHome<T> {
 					.i18n()
 					.translate_and_replace("ONEVR.BATTERY.CHARGING", ("{PERCENT}", &text));
 			}
-			ui::set_label(layout, label, Translation::from_raw_text_string(text));
+			ui::set_label(layout, label, Translation::from_raw_text(text));
 			let color = if battery.charging {
 				WguiColorName::AccentText
 			} else if battery.level < BATTERY_LOW {
@@ -446,7 +446,7 @@ impl<T: 'static> TabOneVrHome<T> {
 		let bitrate = state.bitrate_bps;
 		let stats = state.latest_stats().cloned();
 		let layout = &mut frontend.layout;
-		let text = Translation::from_raw_text_string;
+		let text = Translation::from_raw_text::<String>;
 		ui::set_label(layout, ids.bitrate, text(format!("{} Mbit/s", bitrate / 1_000_000)));
 		if let Some(stats) = stats {
 			ui::set_label(layout, ids.refresh_rate, text(format!("{:.0} Hz", stats.display_hz)));

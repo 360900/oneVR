@@ -117,6 +117,10 @@ pub enum GlobalChange {
     Settings,
     Keyboard,
     ColorPalette,
+    RecreateKeyboard,
+    RecreateWatch,
+    KeyboardLayoutsChanged,
+    CustomPanel(Arc<str>),
 }
 
 pub type ModifyOverlayTask = dyn FnOnce(&mut AppState, &mut OverlayWindowConfig) + Send;

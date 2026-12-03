@@ -1,4 +1,4 @@
-use std::{marker::PhantomData, rc::Rc, str::FromStr};
+use std::{marker::PhantomData, rc::Rc, str::FromStr, sync::Arc};
 use strum::EnumProperty;
 use wgui::{
 	color::WguiColorName,
@@ -17,6 +17,7 @@ use wgui::{
 	windowing::context_menu::{self, Blueprint, ContextMenu, TickResult},
 };
 use wlx_common::{
+	astr_containers::AStrSetExt,
 	config::{GeneralConfig, SettingType, SettingVar},
 	config_io::ConfigRoot,
 	dash_interface::{ConfigChangeKind, DashPlayspaceTask, HmdStats, InterfaceFeats},
@@ -24,7 +25,11 @@ use wlx_common::{
 
 use crate::{
 	frontend::{Frontend, FrontendTask, FrontendTasks},
-	tab::{Tab, settings::macros::MacroParams},
+	tab::{
+		Tab,
+		settings::macros::{DropdownAction, MacroParams},
+	},
+	util::wgui_simple,
 	views::ViewUpdateParams,
 };
 
@@ -40,7 +45,7 @@ mod tab_overlays;
 mod tab_statistics;
 mod tab_troubleshooting;
 
-#[derive(Clone)]
+#[derive(Copy, Clone)]
 pub(crate) enum TabNameEnum {
 	Appearance,
 	AutostartApps,
@@ -77,13 +82,15 @@ pub(crate) enum Task {
 	ClearPipewireTokens,
 	ClearSavedState,
 	DeleteAllConfigs,
-	OpenContextMenu(context_menu::Position, Vec<context_menu::Cell>),
+	OpenDropdown(wgui_simple::DropdownOpenEvent),
 	RemoveAutostartApp(Rc<str>),
 	ResetPlayspace,
 	ResetPlayspaceCenter,
 	SavePlayspaceCenter,
+	RefreshTab,
 	SetTab(TabNameEnum),
 	SettingUpdated(SettingType),
+	ToggleCustomPanel(Arc<str>, bool),
 	UpdateVar(SettingType, SettingVar),
 }
 
@@ -115,7 +122,7 @@ trait SettingsTab {
 
 	fn context_menu_custom(
 		&mut self,
-		_action: Rc<str>,
+		_action: &DropdownAction,
 		_config: &mut GeneralConfig,
 		_change_kind: &mut Option<ConfigChangeKind>,
 		_layout: &mut Layout,
@@ -132,6 +139,7 @@ pub struct TabSettings<T> {
 	context_menu: ContextMenu,
 
 	current_tab: Option<Box<dyn SettingsTab>>,
+	current_tab_type: TabNameEnum,
 
 	tasks: Tasks<Task>,
 	marker: PhantomData<T>,
@@ -166,6 +174,9 @@ impl<T> Tab<T> for TabSettings<T> {
 			match task {
 				Task::SetTab(tab) => {
 					self.set_tab(frontend, data, tab)?;
+				}
+				Task::RefreshTab => {
+					self.set_tab(frontend, data, self.current_tab_type)?;
 				}
 				Task::UpdateVar(setting, var) => {
 					self.tasks.push(Task::SettingUpdated(setting));
@@ -203,11 +214,11 @@ impl<T> Tab<T> for TabSettings<T> {
 					frontend.interface.playspace_task(data, DashPlayspaceTask::Reset)?;
 					return Ok(());
 				}
-				Task::OpenContextMenu(position, cells) => {
+				Task::OpenDropdown(evt) => {
 					self.context_menu.open(context_menu::OpenParams {
 						on_custom_attribs: None,
-						position,
-						blueprint: Blueprint::Cells(cells),
+						position: context_menu::Position::Widget(evt.widget),
+						blueprint: Blueprint::Cells(evt.cells),
 					});
 				}
 				Task::RemoveAutostartApp(button_id) => {
@@ -221,6 +232,15 @@ impl<T> Tab<T> for TabSettings<T> {
 						frontend.layout.remove_widget(widget);
 						changed = Some(ConfigChangeKind::OverlayConfig);
 					}
+				}
+				Task::ToggleCustomPanel(name, checked) => {
+					let config = frontend.interface.general_config(data);
+					if checked {
+						config.custom_panels.arc_set(name.clone());
+					} else {
+						config.custom_panels.arc_rm(&name);
+					}
+					changed = Some(ConfigChangeKind::CustomPanel(name));
 				}
 				Task::SettingUpdated(setting) => {
 					if let Some(tab) = &mut self.current_tab {
@@ -241,36 +261,14 @@ impl<T> Tab<T> for TabSettings<T> {
 		}
 
 		// Dropdown handling
-		if let TickResult::Action(name) = self.context_menu.tick(&mut frontend.layout, &mut self.state)? {
-			if name.starts_with(';')
-				&& let Some(tab) = self.current_tab.as_mut()
-			{
-				let config = frontend.interface.general_config(data);
-				let mut change_kind: Option<ConfigChangeKind> = None;
-				tab.context_menu_custom(name, config, &mut change_kind, &mut frontend.layout, &mut self.state)?;
-				if let Some(change_kind) = change_kind {
-					frontend.interface.config_changed(data, change_kind);
+		if let TickResult::Action(action) = self.context_menu.tick(&mut frontend.layout, &mut self.state)? {
+			match action {
+				context_menu::Action::Empty => {}
+				context_menu::Action::Named(_) => {}
+				context_menu::Action::Custom(action) => {
+					let action = action.as_ref().downcast_ref::<DropdownAction>().unwrap() /* want panic */;
+					self.handle_dropdown_action(frontend, data, &mut changed, action)?;
 				}
-			} else if let (Some(setting), Some(id), Some(value), Some(text), Some(translated)) = {
-				let mut s = name.splitn(5, ';');
-				(s.next(), s.next(), s.next(), s.next(), s.next())
-			} {
-				let mut common = frontend.layout.common();
-				let mut label = self
-					.state
-					.fetch_widget_as::<WidgetLabel>(common.state, &format!("{id}_value"))?;
-
-				let translation = Translation {
-					text: text.into(),
-					translated: translated == "1",
-				};
-
-				label.set_text(&mut common, translation);
-
-				let setting = SettingType::from_str(setting).expect("Invalid Enum string");
-				let config = frontend.interface.general_config(data);
-				setting.set_enum(config, value);
-				changed = Some(ConfigChangeKind::OverlayConfig);
 			}
 		}
 
@@ -308,6 +306,7 @@ impl SettingTypeImpl for SettingType {
 		match self {
 			Self::MouseAcceleration | Self::MouseSpeed => ConfigChangeKind::WvrServerConfig,
 			Self::UseSkybox | Self::UsePassthrough => ConfigChangeKind::EnvironmentBlend,
+			Self::KeyboardModel => ConfigChangeKind::KeyboardModel,
 			_ => ConfigChangeKind::OverlayConfig,
 		}
 	}
@@ -332,6 +331,9 @@ impl SettingTypeImpl for SettingType {
 				config.keyboard_middle_click_mode =
 					wlx_common::config::AltModifier::from_str(value).expect("Invalid enum value!")
 			}
+			Self::KeyboardModel => {
+				config.keyboard_model = wlx_common::keyboard::KeyboardModel::from_str(value).expect("Invalid enum value!")
+			}
 			Self::HandsfreeAltTab => {
 				config.handsfree_alt_tab = wlx_common::config::HandsfreeAltTab::from_str(value).expect("Invalid enum value!")
 			}
@@ -340,6 +342,9 @@ impl SettingTypeImpl for SettingType {
 			}
 			Self::Language => {
 				config.language = Some(wlx_common::locale::Language::from_str(value).expect("Invalid enum value!"))
+			}
+			Self::SttProvider => {
+				config.stt_provider = wlx_common::config::SttProviderKind::from_str(value).expect("Invalid enum value!")
 			}
 			_ => panic!("Requested enum for non-enum SettingType"),
 		}
@@ -374,6 +379,7 @@ impl SettingTypeImpl for SettingType {
 			Self::MouseAcceleration => Some("APP_SETTINGS.POINTER_ACCELERATION_HELP"),
 			Self::ScreenRenderDown => Some("APP_SETTINGS.SCREEN_RENDER_DOWN_HELP"),
 			Self::SnapAngleDeg => Some("APP_SETTINGS.SNAP_ANGLE_DEG_HELP"),
+			Self::SttProvider => Some("APP_SETTINGS.STT_PROVIDER_HELP"),
 			Self::SpaceGravityDamping => Some("APP_SETTINGS.SPACE_GRAVITY_DAMPING_HELP"),
 			Self::SpaceGravityFlingStrength => Some("APP_SETTINGS.SPACE_GRAVITY_FLING_STRENGTH_HELP"),
 			Self::SpaceGravityFloorHeight => Some("APP_SETTINGS.SPACE_GRAVITY_FLOOR_HEIGHT_HELP"),
@@ -427,12 +433,14 @@ impl SettingTypeImpl for SettingType {
 			Self::InputCaptureMethod => Self::get_enum_title_inner(config.wvr_input_capture),
 			Self::InputEmulationMethod => Self::get_enum_title_inner(config.input_emulation_method),
 			Self::KeyboardMiddleClick => Self::get_enum_title_inner(config.keyboard_middle_click_mode),
+			Self::KeyboardModel => Self::get_enum_title_inner(config.keyboard_model),
 			Self::HandsfreePointer => Self::get_enum_title_inner(config.handsfree_pointer),
 			Self::HandsfreeAltTab => Self::get_enum_title_inner(config.handsfree_alt_tab),
 			Self::Language => match &config.language {
 				Some(lang) => Self::get_enum_title_inner(*lang),
 				None => Translation::from_translation_key("APP_SETTINGS.OPTION.AUTO"),
 			},
+			Self::SttProvider => Self::get_enum_title_inner(config.stt_provider),
 			_ => panic!("Requested enum for non-enum SettingType"),
 		}
 	}
@@ -461,6 +469,7 @@ impl SettingTypeImpl for SettingType {
 			Self::InvertScrollDirectionX => Ok("APP_SETTINGS.INVERT_SCROLL_DIRECTION_X"),
 			Self::InvertScrollDirectionY => Ok("APP_SETTINGS.INVERT_SCROLL_DIRECTION_Y"),
 			Self::KeyboardMiddleClick => Ok("APP_SETTINGS.KEYBOARD_MIDDLE_CLICK"),
+			Self::KeyboardModel => Ok("APP_SETTINGS.KEYBOARD_MODEL"),
 			Self::KeyboardSoundEnabled => Ok("APP_SETTINGS.KEYBOARD_SOUND_ENABLED"),
 			Self::Language => Ok("APP_SETTINGS.LANGUAGE"),
 			Self::LeftHandedMouse => Ok("APP_SETTINGS.LEFT_HANDED_MOUSE"),
@@ -487,6 +496,7 @@ impl SettingTypeImpl for SettingType {
 			Self::SpaceGravityGravity => Ok("APP_SETTINGS.SPACE_GRAVITY_GRAVITY"),
 			Self::SpaceGravityGroundFriction => Ok("APP_SETTINGS.SPACE_GRAVITY_GROUND_FRICTION"),
 			Self::SpaceRotateUnlocked => Ok("APP_SETTINGS.SPACE_ROTATE_UNLOCKED"),
+			Self::SttProvider => Ok("APP_SETTINGS.STT_PROVIDER"),
 			Self::UiAnimationSpeed => Ok("APP_SETTINGS.ANIMATION_SPEED"),
 			Self::UprightScreenFix => Ok("APP_SETTINGS.UPRIGHT_SCREEN_FIX"),
 			Self::UsePassthrough => Ok("APP_SETTINGS.USE_PASSTHROUGH"),
@@ -542,6 +552,7 @@ impl<T> TabSettings<T> {
 		let root = self.state.get_widget_id("settings_root")?;
 		frontend.layout.remove_children(root);
 		self.current_tab = None;
+		self.current_tab_type = name;
 
 		let vulkan_devices = if matches!(name, TabNameEnum::General) {
 			Some(frontend.interface.enumerate_vulkan_devices(data)?)
@@ -608,6 +619,37 @@ impl<T> TabSettings<T> {
 		Ok(())
 	}
 
+	fn handle_dropdown_action(
+		&mut self,
+		frontend: &mut Frontend<T>,
+		data: &mut T,
+		changed: &mut Option<ConfigChangeKind>,
+		action: &DropdownAction,
+	) -> anyhow::Result<()> {
+		if let Some(tab) = self.current_tab.as_mut() {
+			let config = frontend.interface.general_config(data);
+			tab.context_menu_custom(action, config, changed, &mut frontend.layout, &mut self.state)?;
+		}
+
+		if let DropdownAction::Enum {
+			id_label,
+			setting_str,
+			value,
+			translation,
+		} = action
+		{
+			let mut common = frontend.layout.common();
+			let mut label = self.state.fetch_widget_as::<WidgetLabel>(common.state, id_label)?;
+			label.set_text(&mut common, translation.clone());
+
+			let setting = SettingType::from_str(setting_str).expect("Invalid Enum string");
+			let config = frontend.interface.general_config(data);
+			setting.set_enum(config, value);
+			*changed = Some(setting.change_kind());
+		}
+		Ok(())
+	}
+
 	pub fn new(frontend: &mut Frontend<T>, parent_id: WidgetID, data: &mut T) -> anyhow::Result<Self> {
 		let doc_params = ParseDocumentParams::builtin("gui/tab/settings.xml");
 
@@ -620,7 +662,7 @@ impl<T> TabSettings<T> {
 
 			label_version.set_text_simple(
 				&mut frontend.globals.get(),
-				Translation::from_raw_text_string(frontend.interface.get_version_string(data)),
+				Translation::from_raw_text(frontend.interface.get_version_string(data)),
 			);
 		}
 
@@ -632,7 +674,7 @@ impl<T> TabSettings<T> {
 			})
 		});
 
-		tasks.push(Task::SetTab(TabNameEnum::General));
+		tasks.push(Task::RefreshTab);
 
 		let feats = frontend.interface.get_feats(data);
 
@@ -645,6 +687,7 @@ impl<T> TabSettings<T> {
 			current_tab: None,
 			frontend_tasks: frontend.tasks.clone(),
 			feats,
+			current_tab_type: TabNameEnum::General,
 		})
 	}
 }

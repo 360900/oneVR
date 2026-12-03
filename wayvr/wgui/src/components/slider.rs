@@ -296,7 +296,7 @@ impl State {
 			s.trim_end_matches('0').trim_end_matches('.').to_string()
 		};
 
-		text.set_text(common, Translation::from_raw_text(&pretty));
+		text.set_text(common, Translation::from_raw_text(pretty));
 	}
 
 	fn update_track_color(common: &mut CallbackDataCommon, data: &Data, danger_below: Option<f32>, value: f32) {

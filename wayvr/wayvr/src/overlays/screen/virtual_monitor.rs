@@ -662,7 +662,7 @@ impl VirtualMonitorBackend {
                 ToastTopic::Error,
                 Some(Translation::from_translation_key(title)),
                 // restored monitors can fail together at start, each toast names its own
-                Translation::from_raw_text_string(format!("{}: {error:#}", self.name)),
+                Translation::from_raw_text(format!("{}: {error:#}", self.name)),
             )
             .submit(app);
         }

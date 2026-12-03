@@ -60,15 +60,14 @@ pub(super) fn create_keyboard_panel(
     layout: &layout::Layout,
 ) -> anyhow::Result<GuiPanel<KeyboardState>> {
     let mut params = NewGuiPanelParams::default();
-    params.extra_vars.insert(
-        "openvr".into(),
-        bool_to_rc_str(app.feats.xr_backend.is_open_vr()),
-    );
     params
         .extra_vars
-        .insert("not_passthru".into(), bool_to_rc_str(!app.feats.passthru));
+        .insert("openvr", bool_to_rc_str(app.feats.xr_backend.is_open_vr()));
+    params
+        .extra_vars
+        .insert("not_passthru", bool_to_rc_str(!app.feats.passthru));
     params.extra_vars.insert(
-        "not_wayland".into(),
+        "not_wayland",
         bool_to_rc_str(!app.feats.desktop_backend.is_wayland()),
     );
 
@@ -129,33 +128,23 @@ pub(super) fn create_keyboard_panel(
 
             // todo: make this easier to maintain somehow
             let mut params = TemplateParams::new();
-            params.insert_rc("id", my_id.clone());
-            params.insert_rc("width", key_width.to_string().into());
-            params.insert_rc("height", key_height.to_string().into());
+            params.insert("id", my_id.clone());
+            params.insert("width", key_width.to_string());
+            params.insert("height", key_height.to_string());
 
             let mut label = key.label.into_iter();
-            label
-                .next()
-                .and_then(|s| params.insert_rc("text", s.into()));
+            label.next().and_then(|s| params.insert("text", s));
 
             match key.cap_type {
                 KeyCapType::LetterAltGr => {
-                    label
-                        .next()
-                        .and_then(|s| params.insert_rc("text_altgr", s.into()));
+                    label.next().and_then(|s| params.insert("text_altgr", s));
                 }
                 KeyCapType::Symbol => {
-                    label
-                        .next()
-                        .and_then(|s| params.insert_rc("text_shift", s.into()));
+                    label.next().and_then(|s| params.insert("text_shift", s));
                 }
                 KeyCapType::SymbolAltGr => {
-                    label
-                        .next()
-                        .and_then(|s| params.insert_rc("text_shift", s.into()));
-                    label
-                        .next()
-                        .and_then(|s| params.insert_rc("text_altgr", s.into()));
+                    label.next().and_then(|s| params.insert("text_shift", s));
+                    label.next().and_then(|s| params.insert("text_altgr", s));
                 }
                 _ => {}
             }
@@ -254,7 +243,7 @@ pub(super) fn create_keyboard_panel(
                         widget_id,
                         EventListenerKind::InternalStateChange,
                         Box::new({
-                            let k = key_state.clone();
+                            let k = key_state;
                             move |common, data, _app, state| {
                                 if (state.modifiers & modifier) != 0 {
                                     on_press_anim(k.clone(), common, data);

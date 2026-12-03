@@ -243,10 +243,7 @@ fn settings() -> Vec<Setting> {
 				options: |h, _| {
 					let mut options = vec![(json!(0.0), key("ONEVR.HEADSET.AUTOMATIC"))];
 					for rate in &h.capabilities.refresh_rates {
-						options.push((
-							json!(rate),
-							Translation::from_raw_text_string(format!("{} Hz", rate.round())),
-						));
+						options.push((json!(rate), Translation::from_raw_text(format!("{} Hz", rate.round()))));
 					}
 					options
 				},
@@ -639,7 +636,7 @@ impl<T: 'static> Tab<T> for TabOneVrHeadset<T> {
 				Task::OpenMenu(position, cells) => self.context_menu.open(context_menu::OpenParams {
 					on_custom_attribs: None,
 					position,
-					blueprint: Blueprint::Cells(cells),
+					blueprint: Blueprint::Cells(Rc::new(cells)),
 				}),
 				Task::Preset(index) => {
 					if let Some(h) = frontend.interface.onevr_state(data).and_then(|s| s.headset.clone()) {
@@ -655,7 +652,9 @@ impl<T: 'static> Tab<T> for TabOneVrHeadset<T> {
 		let dragging = self.sliders.iter().any(|s| s.is_dragging());
 		let sent = !dragging && self.send(frontend);
 
-		if let TickResult::Action(name) = self.context_menu.tick(&mut frontend.layout, &mut self.state)? {
+		if let TickResult::Action(context_menu::Action::Named(name)) =
+			self.context_menu.tick(&mut frontend.layout, &mut self.state)?
+		{
 			if let Some(index) = name
 				.strip_prefix(PRESET_ACTION_PREFIX)
 				.and_then(|i| i.parse::<usize>().ok())
@@ -959,10 +958,10 @@ fn mount(
 		Control::Choice { options, get } => {
 			let current = get(&h.config);
 			let options = options(h, vulkan);
-			let current_text = options.iter().find(|(value, _)| *value == current).map_or_else(
-				|| Translation::from_raw_text_string(current.to_string()),
-				|(_, t)| t.clone(),
-			);
+			let current_text = options
+				.iter()
+				.find(|(value, _)| *value == current)
+				.map_or_else(|| Translation::from_raw_text(current.to_string()), |(_, t)| t.clone());
 			let cells = options
 				.into_iter()
 				.map(|(value, title)| ui::menu_cell(format!("{ACTION_PREFIX}{key};{value}"), title))
