@@ -104,6 +104,14 @@ Status: `pending` | `merged` | `superseded-by-<n>` | `blocked` | `dropped` | `re
 |----|-------|--------|-------|
 | 469 | [Input]: ShowKeyboard Support | merged | head `01c937f` (2026-11-19), after the keyboard: Index->Vive compatibility layer for legacy-only games, ported by hand. Skyrim VR and `sksevr_loader` show Index controllers as Vive wands automatically, unless the game has chosen legacy bindings; `XRIZER_INDEX_AS_VIVE=1` or `~/.config/xrizer/index_as_vive_apps` force it. The controllers get Vive identity and poses, the stick as a trackpad touched past 25% deflection and clicked by the stick click, A as its own button instead of another grip, and the trigger clicking at 85%/70% of the pull. The headset keeps its Index identity while this mode is active, and games with chosen legacy bindings skip the automatic mode |
 
+## Upstream sync (2026-12-03)
+
+| PR | Title | Status | Notes |
+|----|-------|--------|-------|
+| 464 | input: Frame controller support | merged | head `de47f96` (2026-11-30) only names a missing default binding `<type>.json` in the app's folder; `binding_sources` already looks up bindings for types without defaults |
+| 471 | input: defer click of buttons that also have a double binding | pending | conflicts with the fork's custom binding rework in 5 files; port by hand |
+| 472 | vulkan: never idle the app's device; wait on our own fences instead | dropped | already in the fork: `7cdce12`, `7c9b36d`, `88b4dd2`: own fences only, waits bounded to 1 s, leaks on timeout, `vkDeviceWaitIdle` only on a device xrizer created |
+
 ## Upstream issues (2026-11-10)
 
 All open upstream issues checked against the fork. What needed a change:
