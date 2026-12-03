@@ -65,6 +65,7 @@ public:
 	}
 
 	std::vector<std::string> string_table();
+	std::vector<std::string> string_table(uint32_t count);
 
 	auto tellg()
 	{
@@ -98,6 +99,15 @@ std::vector<std::string> binary_reader::string_table()
 	for (size_t i = 0; i < count; ++i)
 		res.emplace_back(read<std::string>());
 	in.seekg(pos);
+	return res;
+}
+
+std::vector<std::string> binary_reader::string_table(uint32_t count)
+{
+	std::vector<std::string> res;
+	res.reserve(count);
+	for (size_t i = 0; i < count; ++i)
+		res.emplace_back(read<std::string>());
 	return res;
 }
 
@@ -187,24 +197,11 @@ std::unordered_set<uint64_t> installed_appids(std::filesystem::path root)
 
 		for (const auto & kv: std::get<values_t>(vdf.value))
 		{
-			// Steam rewrites this list long after a game is uninstalled; its manifest goes at once
-			std::optional<std::filesystem::path> steamapps;
-			try
-			{
-				const auto & path = std::get<wivrn::vdf::string>(kv["path"].value).data;
-				steamapps = std::filesystem::path(path) / "steamapps";
-			}
-			catch (...)
-			{}
 			for (const auto & [appid, _]: std::get<values_t>(kv["apps"].value))
 			{
 				uint64_t val;
-				if (std::from_chars(appid.data.begin(), appid.data.end(), val).ec != std::errc())
-					continue;
-				std::error_code ec;
-				if (steamapps and not std::filesystem::exists(*steamapps / std::format("appmanifest_{}.acf", val), ec))
-					continue;
-				res.emplace(val);
+				if (std::from_chars(appid.data.begin(), appid.data.end(), val).ec == std::errc())
+					res.emplace(val);
 			}
 		}
 	}
@@ -230,15 +227,123 @@ std::unordered_set<uint64_t> owned_appids(std::filesystem::path localconfig)
 	return res;
 }
 
-std::vector<wivrn::steam::application> read_appinfo(std::filesystem::path root, std::unordered_set<uint64_t> const & appids)
+struct app_data
+{
+	enum section
+	{
+		common,
+		other,
+	};
+
+	std::vector<enum section> section;
+	wivrn::steam::application current{};
+	std::string clienticon;
+	std::string linuxclienticon;
+	bool openvr = false;
+	bool openxr = false;
+
+	void clear()
+	{
+		section.clear();
+		current.icon.clear();
+		current.name.clear();
+		current.url.clear();
+		clienticon.clear();
+		linuxclienticon.clear();
+		openvr = false;
+		openxr = false;
+		section.push_back(section::other);
+	}
+
+	void begin_dict(const std::string & key)
+	{
+		if (key == "common")
+			section.push_back(section::common);
+		else
+			section.push_back(section::other);
+	}
+	void end_dict()
+	{
+		section.pop_back();
+	}
+	void on_string(const std::string & key, std::string && val)
+	{
+		switch (section.back())
+		{
+			case common:
+				if (strcasecmp(key.c_str(), "clienticon") == 0)
+					clienticon = std::move(val);
+				else if (strcasecmp(key.c_str(), "linuxclienticon") == 0)
+					linuxclienticon = std::move(val);
+				else if (strcasecmp(key.c_str(), "name") == 0)
+					current.name[""] = std::move(val);
+				// Steam stores these as a number for some games, as a string for others
+				else if (key == "openvrsupport")
+					openvr = not val.empty() and val != "0";
+				else if (key == "openxrsupport")
+					openxr = not val.empty() and val != "0";
+				break;
+			case other:
+				break;
+		}
+	}
+	void on_uint32_t(const std::string & key, uint32_t val)
+	{
+		switch (section.back())
+		{
+			case common:
+				if (key == "openvrsupport")
+					openvr = val;
+				else if (key == "openxrsupport")
+					openxr = val;
+				break;
+			case other:
+				break;
+		}
+	}
+};
+
+bool is_appid_magic(uint32_t magic)
+{
+	return (magic & 0xff'ff'ff'00) == 0x07'56'44'00;
+}
+
+void try_parse_application(std::vector<wivrn::steam::application> & out, std::filesystem::path root, uint32_t app_id, binary_reader & in, app_data & v, const std::vector<std::string> * string_table)
+{
+	try
+	{
+		v.clear();
+		read_dict(in, v, string_table);
+		if (v.openvr or v.openxr)
+		{
+			auto & item = out.emplace_back(std::move(v.current));
+			item.appid = app_id;
+			// a game with both keeps its OpenVR entry, the launch type Steam calls VR
+			item.url = std::format("steam://launch/{}/{}", app_id, v.openvr ? "VR" : "openxr");
+
+			if (auto icon_path = root / "steam/games" / (v.clienticon + ".ico"); std::filesystem::exists(icon_path))
+				item.icon = icon_path;
+
+			else if (auto icon_path = root / "steam/games" / (v.linuxclienticon + ".zip"); std::filesystem::exists(icon_path))
+				item.icon = icon_path;
+		}
+	}
+	catch (...)
+	{
+		// Ignore errors
+	}
+}
+
+// TODO: Remove when v42 appinfo is used in stable Steam Client
+std::vector<wivrn::steam::application> read_appinfo_pre_v42(std::filesystem::path root, std::unordered_set<uint64_t> const & appids)
 {
 	binary_reader in{std::ifstream{root / "appcache/appinfo.vdf"}};
 
 	uint32_t magic = in.read<uint32_t>();
-	if ((magic & 0xff'ff'ff'00) != 0x07'56'44'00)
+	if (!is_appid_magic(magic))
 		throw std::runtime_error{"Wrong magic number"};
 
-	auto universe = in.read<uint32_t>();
+	in.discard(4); // universe
 
 	int version = magic & 0xff;
 
@@ -251,80 +356,7 @@ std::vector<wivrn::steam::application> read_appinfo(std::filesystem::path root, 
 	}
 	std::vector<wivrn::steam::application> res;
 
-	enum section
-	{
-		common,
-		other,
-	};
-	struct V
-	{
-		std::vector<enum section> section;
-		wivrn::steam::application current{};
-		std::string clienticon;
-		std::string linuxclienticon;
-		bool openvr = false;
-		bool openxr = false;
-
-		void clear()
-		{
-			section.clear();
-			current.icon.clear();
-			current.name.clear();
-			current.url.clear();
-			clienticon.clear();
-			linuxclienticon.clear();
-			openvr = false;
-			openxr = false;
-			section.push_back(section::other);
-		}
-
-		void begin_dict(const std::string & key)
-		{
-			if (key == "common")
-				section.push_back(section::common);
-			else
-				section.push_back(section::other);
-		}
-		void end_dict()
-		{
-			section.pop_back();
-		}
-		void on_string(const std::string & key, std::string && val)
-		{
-			switch (section.back())
-			{
-				case common:
-					if (strcasecmp(key.c_str(), "clienticon") == 0)
-						clienticon = std::move(val);
-					else if (strcasecmp(key.c_str(), "linuxclienticon") == 0)
-						linuxclienticon = std::move(val);
-					else if (strcasecmp(key.c_str(), "name") == 0)
-						current.name[""] = std::move(val);
-					// Steam stores these as a number for some games, as a string for others
-					else if (key == "openvrsupport")
-						openvr = not val.empty() and val != "0";
-					else if (key == "openxrsupport")
-						openxr = not val.empty() and val != "0";
-					break;
-				case other:
-					break;
-			}
-		}
-		void on_uint32_t(const std::string & key, uint32_t val)
-		{
-			switch (section.back())
-			{
-				case common:
-					if (key == "openvrsupport")
-						openvr = val;
-					else if (key == "openxrsupport")
-						openxr = val;
-					break;
-				case other:
-					break;
-			}
-		}
-	} v;
+	app_data v;
 
 	while (true)
 	{
@@ -347,32 +379,103 @@ std::vector<wivrn::steam::application> read_appinfo(std::filesystem::path root, 
 		);
 		if (appids.contains(app_id))
 		{
-			try
-			{
-				v.clear();
-				read_dict(in, v, string_table_ptr);
-				if (v.openvr or v.openxr)
-				{
-					auto & item = res.emplace_back(std::move(v.current));
-					item.appid = app_id;
-					// a game with both keeps its OpenVR entry, the launch type Steam calls VR
-					item.url = std::format("steam://launch/{}/{}", app_id, v.openvr ? "VR" : "openxr");
-
-					if (auto icon_path = root / "steam/games" / (v.clienticon + ".ico"); std::filesystem::exists(icon_path))
-						item.icon = icon_path;
-
-					else if (auto icon_path = root / "steam/games" / (v.linuxclienticon + ".zip"); std::filesystem::exists(icon_path))
-						item.icon = icon_path;
-				}
-			}
-			catch (...)
-			{
-				// Ignore errors
-			}
+			try_parse_application(res, root, app_id, in, v, string_table_ptr);
 		}
 		in.seekg(pos + size_data);
 	}
 	return res;
+}
+
+std::vector<wivrn::steam::application> read_appinfo_v42(std::filesystem::path root, std::unordered_set<uint64_t> const & appids)
+{
+	std::vector<wivrn::steam::application> res;
+	for (auto const & entry: std::filesystem::directory_iterator(root / "appcache/appinfo"))
+	{
+		try
+		{
+			if (auto extension = entry.path().extension(); extension != ".vdf")
+				throw std::runtime_error{"Improper file extension"};
+
+			binary_reader in{std::ifstream{entry.path()}};
+
+			// https://github.com/xPaw/SteamAppInfo/blob/master/README.md#shard-header
+			uint32_t magic = in.read<uint32_t>();
+			if (!is_appid_magic(magic))
+				throw std::runtime_error{"Wrong magic number"};
+
+			int version = magic & 0xff;
+			if (version < 42)
+				throw std::runtime_error{std::format("Invalid version {}", version)};
+
+			in.discard(4   // universe
+			           + 4 // shard_index
+			           + 4 // shard_count
+			);
+
+			auto index_count = in.read<uint32_t>();
+			auto index_size = in.read<uint32_t>();
+			auto string_table_count = in.read<uint32_t>();
+			auto string_table_size = in.read<uint32_t>();
+
+			in.discard(4   // data_size
+			           + 4 // index_crc
+			           + 4 // header_crc
+			);
+
+			size_t index_data_pos = in.tellg();
+			size_t string_table_pos = index_data_pos + index_size;
+			size_t data_pos = string_table_pos + string_table_size;
+
+			in.seekg(string_table_pos);
+			std::vector<std::string> string_table = in.string_table(string_table_count);
+
+			// https://github.com/xPaw/SteamAppInfo/blob/master/README.md#index-entry-repeated
+			in.seekg(index_data_pos);
+			app_data v;
+			for (uint32_t i = 0; i < index_count; i++)
+			{
+				auto app_id = in.read<uint32_t>();
+				if (app_id == 0)
+					break;
+
+				auto data_offset = in.read<uint32_t>();
+				in.discard(4); // data_size
+				auto remaining = in.read<uint32_t>();
+				auto next = (size_t)in.tellg() + remaining;
+
+				if (appids.contains(app_id))
+				{
+					in.seekg(data_pos + data_offset);
+					in.discard(20); // SHA-1 of the bin data
+
+					try_parse_application(res, root, app_id, in, v, &string_table);
+				}
+
+				in.seekg(next);
+			}
+		}
+		catch (std::exception & e)
+		{
+			std::cerr << "Failed to read appinfo shard " << entry.path().filename() << ": " << e.what() << std::endl;
+		}
+	}
+
+	return res;
+}
+
+std::vector<wivrn::steam::application> read_appinfo(std::filesystem::path root, std::unordered_set<uint64_t> const & appids)
+{
+	std::error_code ec;
+	if (std::filesystem::exists(root / "appcache/appinfo.vdf", ec))
+	{
+		return read_appinfo_pre_v42(root, appids);
+	}
+	else if (std::filesystem::is_directory(root / "appcache/appinfo", ec))
+	{
+		return read_appinfo_v42(root, appids);
+	}
+
+	throw std::runtime_error("No appinfos found in appcache");
 }
 
 } // namespace
