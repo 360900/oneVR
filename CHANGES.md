@@ -28,7 +28,7 @@ Status: `pending` | `merged` | `superseded-by-<n>` | `blocked` | `dropped` | `re
 | 406 | action set name invalid chars + string/number json | merged | Halo CEVR #390 |
 | 394 | system: HMD tracking system/model/manufacturer strings | merged | Serious Sam 3, #232 |
 | 430 | HMD identity from controller interaction profile | merged | #365; probe session at init; review by hand (vibe-coded); skip for Background/Utility, `XRIZER_PROFILE_PROBE=0`, error path fixed in `5353596` |
-| 429 | input: implement action binding and origin queries | merged | fixes #162 |
+| 429 | input: implement action binding and origin queries | merged | fixes #162; closed upstream 2026-12-03, the author keeps it in nokichan/xrizer |
 | 418 | GetActionOrigins, GetActionBindingInfo, InputProfilePath | superseded-by-429 | follow-up: port InputProfilePath_String tracked property (per-profile input_profile_path exists already) |
 
 ## Phase 1c: quirks and poses
@@ -135,6 +135,20 @@ Checked with the games' own files, no change needed: The Forest's jump, drop and
 | #466 Half-Life: Alyx crash on start | fixed by `8573df8`: `GetPosesForFrame` is implemented (upstream PR 168) |
 | #467 The Lab crash when grabbing and releasing a stick | fixed by `8148144`: negative and non-finite "seconds from now" no longer panic; the stick release itself is a separate report, not reproduced |
 | #465 Ragnarock Demo, #468 Population: ONE | logs from upstream builds only; #465's one rejected path is `/input/system`, which the fork maps to the menu button (`5ce6287`). No change until a fork log or a headset test |
+
+## Upstream issues (2026-12-06)
+
+| Issue | Change |
+|------|--------|
+| #473 McOsu `VR_Init` fails with Interface Not Found | fixed by `584199f`: `IsInterfaceVersionValid` accepts the C API's `FnTable:` prefix, like `GetGenericInterface` already did |
+| #288, #476 Population: ONE grips stuck and trading hands | already fixed by `5fe4f11`: analog state and deltas are kept per hand. #476's grip thresholds (0.50/0.45) not taken: the fork uses SteamVR's binding defaults (0.25/0.20); its fling velocity heuristic not taken, needs a fork test in game |
+| #475 Blade & Sorcery 1.4 manifest fails on the `eyetracking` action type | already fixed by `4341b27`: unknown action types are skipped, the rest of the manifest loads |
+| #474 Moss shows Vive controllers, No Man's Sky shows `!` glyphs | log is No Man's Sky on 0.6, whose touch bindings load; glyphs come from the origin queries the fork implements (PR 429). Moss has no log. No change until a fork log |
+| #154 HITMAN crash after the intro | logs from upstream PR 168's head, with `GetActionOrigins` and `GetActionBindingInfo` stubbed (the `?` glyphs); the abort is a foreign unwind on the render thread inside `WaitGetPoses`, no xrizer panic logged. No change until a fork log |
+| #460 Half-Life: Alyx menu panel missing | the game now asks for `IXrProto_001`, `IVRInputInternal_002` and `IVRIPCResourceManagerClient_004`, none in a public header. No change until a headset test |
+| #470 follow-up, #141 | the reporter's `a/click` workaround stalls because of the shared analog delta that `5fe4f11` removed; the fork's `8ff6a22` binds the click directly |
+| #370 Vivecraft hand offsets | a reporter confirms xrizer-edge fixes it |
+| #459 | the reporter confirms it's fixed upstream too |
 
 ## Fork fixes (not upstream PRs)
 
