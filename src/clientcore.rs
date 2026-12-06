@@ -490,7 +490,13 @@ impl IVRClientCore003_Interface for ClientCore {
 
         let interface = unsafe { CStr::from_ptr(interface_version) };
         debug!("app asking about interface: {interface:?}");
-        if KNOWN_INTERFACES.contains(&interface) {
+        // The C API asks with the "FnTable:" prefix.
+        let version = interface.to_bytes();
+        let version = version.strip_prefix(b"FnTable:").unwrap_or(version);
+        if KNOWN_INTERFACES
+            .iter()
+            .any(|known| known.to_bytes() == version)
+        {
             vr::EVRInitError::None
         } else {
             warn!("app asked about unknown interface {interface:?}");
@@ -897,6 +903,11 @@ mod tests {
 
             // The C API's form.
             let fntable = CString::new(format!("FnTable:{}", version.to_str().unwrap())).unwrap();
+            assert_eq!(
+                core.IsInterfaceVersionValid(fntable.as_ptr()),
+                vr::EVRInitError::None,
+                "{fntable:?}"
+            );
             assert!(
                 !core
                     .GetGenericInterface(fntable.as_ptr(), &mut error)
