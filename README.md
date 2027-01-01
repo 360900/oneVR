@@ -133,7 +133,7 @@ This builds into `target/stage` and starts oneVR from there. Build options such 
 
 Other builds:
 
-- `cargo xtask apk --debug`: the headset app, as an APK to sideload. Needs the Android SDK and NDK.
+- `cargo xtask apk --debug`: the headset app, as an APK to sideload. Needs CMake 4.5, a JDK, and the Android SDK with its build tools, a platform and NDK 29 or newer.
 - `cargo xtask apk --store`: the Meta Horizon Store's version of the headset app, a separate package, signed with the keystore in `ONEVR_STORE_KEYSTORE`. `cargo xtask store-check` says whether a PC release has to wait for a store update.
 - `cargo xtask frame`: the Steam Frame app. Needs an arm64 machine.
 

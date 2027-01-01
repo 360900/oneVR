@@ -1,7 +1,7 @@
 //! Builds, installs and packages oneVR from its components.
 //!
 //! Each component keeps its own build system: xrizer and wayvr are separate
-//! cargo workspaces, WiVRn is CMake (and Gradle for the APK).
+//! cargo workspaces, WiVRn is CMake.
 
 use std::env;
 use std::fs;
@@ -23,7 +23,7 @@ commands:
         install the last build into its prefix, under D if given
   dist [--prefix P]
         release build with --i686, packed into target/dist/onevr-<version>-x86_64.tar.gz
-  apk [--debug | --store] [-- GRADLE_ARGS...]
+  apk [--debug | --store] [-- CMAKE_ARGS...]
         build the headset APK into target/dist (needs the Android SDK and NDK);
         --store builds the Meta Horizon Store's app and signs it with the key
         store in ONEVR_STORE_KEYSTORE (alias ONEVR_STORE_KEY_ALIAS, default
@@ -541,13 +541,13 @@ fn pack(stage: &Path, member: &Path, tarball: &Path) -> Result {
 fn apk(args: &[String]) -> Result {
     let mut debug = false;
     let mut store = false;
-    let mut gradle_args: &[String] = &[];
+    let mut cmake_args: &[String] = &[];
     for (i, arg) in args.iter().enumerate() {
         match arg.as_str() {
             "--debug" => debug = true,
             "--store" => store = true,
             "--" => {
-                gradle_args = &args[i + 1..];
+                cmake_args = &args[i + 1..];
                 break;
             }
             _ => return Err(format!("apk: unknown argument {arg}\n\n{USAGE}")),
@@ -558,92 +558,94 @@ fn apk(args: &[String]) -> Result {
         return Err("apk: --debug and --store exclude each other".into());
     }
     // Checked before the long build
-    let store_key = if store { store_key()? } else { None };
+    let key = if store {
+        store_key()?
+    } else if debug {
+        None
+    } else {
+        release_key()
+    };
+    let sdk = android_sdk()?;
 
     let ver = version()?;
     let wivrn = root().join("wivrn");
     // The store's app and the APK from GitHub have different keys, so they are
     // different packages: one couldn't replace the other.
-    let (suffix, name, task, kind) = if debug {
-        (".debug", "oneVR Debug", "assembleDebug", "debug")
+    let (id, name, preset) = if debug {
+        ("com.weldiva.onevr.debug", "oneVR Debug", "android-Debug")
     } else if store {
-        ("", "oneVR", "assembleOculus", "oculus")
+        ("com.weldiva.onevr", "oneVR", "android-Oculus")
     } else {
-        (".free", "oneVR", "assembleRelease", "release")
+        ("com.weldiva.onevr.free", "oneVR", "android-Release")
     };
-    let mut cmd = Command::new(wivrn.join("gradlew"));
+    let on_off = |on| if on { "ON" } else { "OFF" };
+    let dir = target().join(preset);
+    let mut cmd = Command::new("cmake");
     cmd.current_dir(&wivrn)
-        .arg(format!("-Psuffix={suffix}"))
-        .arg(format!("-Pwivrn_app_name={name}"))
+        .args(["--preset", preset, "-B"])
+        .arg(&dir)
         .arg(format!(
-            "-Pwivrn_version={}",
-            ver.strip_prefix('v').unwrap_or(&ver)
+            "-DCMAKE_ANDROID_NDK={}",
+            android_ndk(&sdk)?.display()
         ))
+        .arg(format!("-DCPACK_APK_SDK_ROOT={}", sdk.display()))
         .arg(format!(
-            "-Pwivrn_versionCode={}",
-            git(&["rev-list", "--count", "HEAD"])?
-        ))
-        .arg("-Pwivrn_css=images/wivrn-release.css")
-        .arg(format!(
-            "-Pfetchcontent_base_dir={}",
+            "-DFETCHCONTENT_BASE_DIR={}",
             target().join("android-fetch").display()
         ))
-        .args(gradle_args)
-        .arg(task);
+        .arg(format!("-DWIVRN_APK_PACKAGE={id}"))
+        .arg(format!("-DWIVRN_APK_NAME={name}"))
+        .arg(format!(
+            "-DWIVRN_APK_VERSION_CODE={}",
+            git(&["rev-list", "--count", "HEAD"])?
+        ))
+        .arg("-DWIVRN_CSS=images/wivrn-release.css")
+        .arg(format!("-DONEVR_STORE_BUILD={}", on_off(store)))
+        // cpack only signs with the debug key, the others are kept off its command line
+        .arg(format!("-DCPACK_APK_SIGN={}", on_off(debug)))
+        .arg(format!("-DGIT_DESC={ver}"))
+        .arg(format!("-DGIT_COMMIT={}", git(&["rev-parse", "HEAD"])?));
+    if store {
+        cmd.arg("-DWIVRN_APK_SUPPORTED_DEVICES=quest2|questpro|quest3|quest3s");
+    }
+    cmd.args(cmake_args);
+    run(cmd)?;
+    let mut cmd = Command::new("cmake");
+    cmd.arg("--build").arg(&dir);
+    run(cmd)?;
+    let mut cmd = Command::new("cpack");
+    cmd.current_dir(&dir);
     run(cmd)?;
 
-    let out = wivrn.join("build/outputs/apk").join(kind);
-    let entries = fs::read_dir(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let dist = target().join("dist");
-    let mut found = false;
-    for entry in entries.flatten() {
-        let src = entry.path();
-        let Some(file) = src.file_name().and_then(|f| f.to_str()) else {
-            continue;
-        };
-        if !file.ends_with(".apk") {
-            continue;
-        }
-        if store {
-            let dst = match &store_key {
-                Some(key) => {
-                    let dst = dist.join(format!("onevr-{ver}-store.apk"));
-                    sign(&src, &dst, key)?;
-                    dst
-                }
-                None => {
-                    let dst = dist.join(format!("onevr-{ver}-store-unsigned.apk"));
-                    copy(&src, &dst, 0o644)?;
-                    eprintln!(
-                        "xtask: {} is unsigned and the store refuses it; set ONEVR_STORE_KEYSTORE to sign it",
-                        dst.display()
-                    );
-                    dst
-                }
-            };
-            println!("{}", dst.display());
-            found = true;
-            continue;
-        }
-        let unsigned = file.contains("unsigned");
-        let dst = dist.join(format!(
-            "onevr-{ver}{}{}.apk",
-            if debug { "-debug" } else { "" },
-            if unsigned { "-unsigned" } else { "" }
-        ));
-        copy(&src, &dst, 0o644)?;
-        if unsigned {
-            eprintln!(
-                "xtask: {} is unsigned and cannot be installed; set signingKeyPassword in wivrn/gradle.properties and add wivrn/ks.keystore",
-                dst.display()
-            );
-        }
-        println!("{}", dst.display());
-        found = true;
+    let src = dir.join("wivrn.apk");
+    let kind = if debug {
+        "-debug"
+    } else if store {
+        "-store"
+    } else {
+        ""
+    };
+    let signed = debug || key.is_some();
+    let dst = target().join("dist").join(format!(
+        "onevr-{ver}{kind}{}.apk",
+        if signed { "" } else { "-unsigned" }
+    ));
+    match &key {
+        Some(key) => sign(&src, &dst, key)?,
+        None => copy(&src, &dst, 0o644)?,
     }
-    if !found {
-        return Err(format!("no APK in {}", out.display()));
+    if !signed {
+        eprintln!(
+            "xtask: {} is unsigned and {}",
+            dst.display(),
+            if store {
+                "the store refuses it; set ONEVR_STORE_KEYSTORE to sign it"
+            } else {
+                "cannot be installed; add wivrn/ks.keystore and its password in wivrn/signing_key_password"
+            }
+        );
     }
+    println!("{}", dst.display());
     Ok(())
 }
 
@@ -738,17 +740,31 @@ fn client(args: &[String]) -> Result {
     Ok(())
 }
 
-/// The oneVR version. WiVRn's GitVersion.cmake runs the same command, so the
-/// APK, which Gradle configures on its own, reports the same string.
-/// The store key: a keystore outside the tree and the alias of its key.
-struct StoreKey {
+/// A keystore and the alias of its key. apksigner asks for the password without
+/// a file that holds it.
+struct Key {
     keystore: PathBuf,
     alias: String,
+    password_file: Option<PathBuf>,
+}
+
+/// The key of the APK from GitHub, which CI writes from its secrets.
+fn release_key() -> Option<Key> {
+    let wivrn = root().join("wivrn");
+    let (keystore, password) = (
+        wivrn.join("ks.keystore"),
+        wivrn.join("signing_key_password"),
+    );
+    (keystore.is_file() && password.is_file()).then(|| Key {
+        keystore,
+        alias: "default_key".into(),
+        password_file: Some(password),
+    })
 }
 
 /// None without ONEVR_STORE_KEYSTORE, for a build that only checks that the
 /// store's app still builds.
-fn store_key() -> Result<Option<StoreKey>> {
+fn store_key() -> Result<Option<Key>> {
     let Some(keystore) = env::var_os("ONEVR_STORE_KEYSTORE").filter(|k| !k.is_empty()) else {
         return Ok(None);
     };
@@ -772,12 +788,15 @@ fn store_key() -> Result<Option<StoreKey>> {
         .ok()
         .filter(|a| !a.is_empty())
         .unwrap_or_else(|| "onevr".into());
-    Ok(Some(StoreKey { keystore, alias }))
+    Ok(Some(Key {
+        keystore,
+        alias,
+        password_file: None,
+    }))
 }
 
-/// Signs `src` into `dst` with the store key. apksigner asks for the password
-/// on the terminal, so it is in no file, argument, environment or log.
-fn sign(src: &Path, dst: &Path, key: &StoreKey) -> Result {
+/// Signs `src` into `dst`. The password is in no argument, environment or log.
+fn sign(src: &Path, dst: &Path, key: &Key) -> Result {
     let apksigner = apksigner()?;
     if let Some(dir) = dst.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -786,10 +805,11 @@ fn sign(src: &Path, dst: &Path, key: &StoreKey) -> Result {
     cmd.arg("sign")
         .arg("--ks")
         .arg(&key.keystore)
-        .args(["--ks-key-alias", &key.alias])
-        .arg("--out")
-        .arg(dst)
-        .arg(src);
+        .args(["--ks-key-alias", &key.alias]);
+    if let Some(file) = &key.password_file {
+        cmd.arg(format!("--ks-pass=file:{}", file.display()));
+    }
+    cmd.arg("--out").arg(dst).arg(src);
     run(cmd)?;
     // apksigner leaves a v4 signature file next to the APK, which only adb's
     // incremental install reads
@@ -805,26 +825,33 @@ fn sign(src: &Path, dst: &Path, key: &StoreKey) -> Result {
 
 /// apksigner of the newest build-tools in the Android SDK.
 fn apksigner() -> Result<PathBuf> {
-    let sdk = android_sdk()
-        .ok_or("apk: no Android SDK: set ANDROID_HOME, or sdk.dir in wivrn/local.properties")?;
-    let tools = sdk.join("build-tools");
-    let mut found: Vec<(Vec<u32>, PathBuf)> = fs::read_dir(&tools)
-        .map_err(|e| format!("{}: {e}", tools.display()))?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|dir| dir.join("apksigner").is_file())
-        .map(|dir| (build_tools_version(&dir), dir.join("apksigner")))
-        .collect();
-    found.sort();
-    found
-        .pop()
-        .map(|(_, path)| path)
-        .ok_or_else(|| format!("apk: no apksigner in {}", tools.display()))
+    Ok(newest(&android_sdk()?.join("build-tools"), "apksigner")?.join("apksigner"))
 }
 
-/// The numbers in a build-tools directory's name, which sort 9.0.0 before
+/// The newest NDK in the SDK, or the one in ANDROID_NDK_HOME.
+fn android_ndk(sdk: &Path) -> Result<PathBuf> {
+    newest(&sdk.join("ndk"), "source.properties").or_else(|e| {
+        env::var_os("ANDROID_NDK_HOME")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from)
+            .ok_or(e)
+    })
+}
+
+/// The directory in `dir` with the highest version that holds `file`.
+fn newest(dir: &Path, file: &str) -> Result<PathBuf> {
+    fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.join(file).is_file())
+        .max_by_key(|path| version_numbers(path))
+        .ok_or_else(|| format!("apk: no {file} in {}", dir.display()))
+}
+
+/// The numbers in an SDK directory's name, which sort 9.0.0 before
 /// 34.0.0.
-fn build_tools_version(dir: &Path) -> Vec<u32> {
+fn version_numbers(dir: &Path) -> Vec<u32> {
     dir.file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default()
@@ -833,17 +860,23 @@ fn build_tools_version(dir: &Path) -> Vec<u32> {
         .collect()
 }
 
-fn android_sdk() -> Option<PathBuf> {
+fn android_sdk() -> Result<PathBuf> {
     for var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
         if let Some(dir) = env::var_os(var).filter(|d| !d.is_empty()) {
-            return Some(dir.into());
+            return Ok(dir.into());
         }
     }
-    let properties = fs::read_to_string(root().join("wivrn/local.properties")).ok()?;
-    properties
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("sdk.dir="))
-        .map(|dir| PathBuf::from(dir.trim()))
+    fs::read_to_string(root().join("wivrn/local.properties"))
+        .ok()
+        .and_then(|properties| {
+            properties
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("sdk.dir="))
+                .map(|dir| PathBuf::from(dir.trim()))
+        })
+        .ok_or_else(|| {
+            "apk: no Android SDK: set ANDROID_HOME, or sdk.dir in wivrn/local.properties".into()
+        })
 }
 
 /// What the headset and the server must agree on. The protocol version is a
@@ -1057,7 +1090,7 @@ mod tests {
     #[test]
     fn build_tools_versions_sort_by_number() {
         let mut dirs = ["9.0.0", "34.0.0", "35.0.0-rc1", "33.0.2"].map(PathBuf::from);
-        dirs.sort_by_key(|dir| build_tools_version(dir));
+        dirs.sort_by_key(|dir| version_numbers(dir));
         assert_eq!(
             dirs.map(|dir| dir.display().to_string()),
             ["9.0.0", "33.0.2", "34.0.0", "35.0.0-rc1"]

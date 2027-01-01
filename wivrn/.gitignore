@@ -17,6 +17,7 @@ a.out
 *.pgm
 *.zip
 *.keystore
+signing_key_password
 *.pftrace
 gradle.properties
 local.properties
