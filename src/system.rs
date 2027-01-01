@@ -847,7 +847,7 @@ impl vr::IVRSystem026_Interface for System {
         true
     }
     fn GetRuntimeVersion(&self) -> *const std::os::raw::c_char {
-        static VERSION: &CStr = c"2.15.6";
+        static VERSION: &CStr = c"2.18.4";
         VERSION.as_ptr()
     }
     fn SetSDKVersion(&self, _: u32, _: u32, _: u32) -> vr::EVRInitError {
@@ -3262,7 +3262,10 @@ mod tests {
 
         set_state(xr::SessionState::VISIBLE);
         let event = next_event(&system).expect("no event");
-        assert_eq!(event.eventType, vr::EVREventType::InputFocusCaptured.0);
+        assert_eq!(
+            event.eventType,
+            vr::EVREventType::VRInputFocusCaptured_DEPRECATED.0
+        );
         assert_eq!(unsafe { event.data.process.oldPid }, 0);
         // The runtime draws the controllers in its menu, like SteamVR in its dashboard.
         let event = next_event(&system).expect("no event");
@@ -3277,7 +3280,10 @@ mod tests {
 
         set_state(xr::SessionState::FOCUSED);
         let event = next_event(&system).expect("no event");
-        assert_eq!(event.eventType, vr::EVREventType::InputFocusReleased.0);
+        assert_eq!(
+            event.eventType,
+            vr::EVREventType::VRInputFocusReleased_DEPRECATED.0
+        );
         assert_eq!(unsafe { event.data.process.pid }, 0);
         let event = next_event(&system).expect("no event");
         assert_eq!(event.eventType, vr::EVREventType::ShowRenderModels.0);

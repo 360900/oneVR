@@ -721,10 +721,10 @@ impl<C: Compositor> OpenXrData<C> {
         let mut data = vr::VREvent_Data_t::default();
         let ty = if captured {
             data.process.pid = u32::MAX;
-            vr::EVREventType::InputFocusCaptured
+            vr::EVREventType::VRInputFocusCaptured_DEPRECATED
         } else {
             data.process.oldPid = u32::MAX;
-            vr::EVREventType::InputFocusReleased
+            vr::EVREventType::VRInputFocusReleased_DEPRECATED
         };
         self.push_event(ty, data);
         // SteamVR draws the controllers itself while its dashboard is up, and has the app hide

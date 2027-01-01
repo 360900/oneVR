@@ -27,7 +27,8 @@ pub const SKYBOX_Z_ORDER: i64 = -1;
 #[derive(macros::InterfaceImpl)]
 #[interface = "IVROverlay"]
 #[versions(
-    028, 027, 026, 025, 024, 022, 021, 020, 019, 018, 017, 016, 014, 013, 012, 011, 010, 008, 007
+    029, 028, 027, 026, 025, 024, 022, 021, 020, 019, 018, 017, 016, 014, 013, 012, 011, 010, 008,
+    007
 )]
 pub struct OverlayMan {
     vtables: Vtables,
@@ -1608,7 +1609,7 @@ macro_rules! get_overlay {
     };
 }
 
-impl vr::IVROverlay028_Interface for OverlayMan {
+impl vr::IVROverlay029_Interface for OverlayMan {
     fn CreateOverlay(
         &self,
         key: *const c_char,
@@ -2659,6 +2660,19 @@ impl vr::IVROverlay028_Interface for OverlayMan {
         }
         vr::EVROverlayError::None
     }
+
+    /// Steam Frame only, like GetOverlayLatchedTexture.
+    fn WaitLatchSync(&self, _: u32) -> vr::EVROverlayError {
+        vr::EVROverlayError::RequestFailed
+    }
+
+    fn GetOverlayLatchedTexture(
+        &self,
+        _: vr::VROverlayHandle_t,
+        _: *mut vr::SharedTextureHandle_t,
+    ) -> vr::EVROverlayError {
+        vr::EVROverlayError::RequestFailed
+    }
 }
 
 impl vr::IVROverlay026On027 for OverlayMan {
@@ -2855,7 +2869,7 @@ impl vr::IVROverlay020On021 for OverlayMan {
         flag: u32,
         value: bool,
     ) -> vr::EVROverlayError {
-        <Self as vr::IVROverlay028_Interface>::SetOverlayFlag(
+        <Self as vr::IVROverlay029_Interface>::SetOverlayFlag(
             self,
             handle,
             legacy_overlay_flag(flag),
@@ -2868,7 +2882,7 @@ impl vr::IVROverlay020On021 for OverlayMan {
         flag: u32,
         enabled: *mut bool,
     ) -> vr::EVROverlayError {
-        <Self as vr::IVROverlay028_Interface>::GetOverlayFlag(
+        <Self as vr::IVROverlay029_Interface>::GetOverlayFlag(
             self,
             handle,
             legacy_overlay_flag(flag),
@@ -2949,7 +2963,7 @@ impl vr::IVROverlay007On008 for OverlayMan {
             return false;
         }
         let mut e = vr::VREvent_t::default();
-        if !<Self as vr::IVROverlay028_Interface>::PollNextOverlayEvent(
+        if !<Self as vr::IVROverlay029_Interface>::PollNextOverlayEvent(
             self,
             handle,
             &mut e,
@@ -2966,7 +2980,7 @@ impl vr::IVROverlay007On008 for OverlayMan {
 mod tests {
     use super::*;
     use crate::{clientcore::Injector, openxr_data::OpenXrData};
-    use vr::IVROverlay028_Interface;
+    use vr::IVROverlay029_Interface;
 
     fn overlay_man() -> OverlayMan {
         let xr =
@@ -4164,7 +4178,7 @@ mod tests {
         let flags = || {
             let mut flags = 0;
             assert_eq!(
-                IVROverlay028_Interface::GetOverlayFlags(&man, handle, &mut flags),
+                IVROverlay029_Interface::GetOverlayFlags(&man, handle, &mut flags),
                 vr::EVROverlayError::None
             );
             flags

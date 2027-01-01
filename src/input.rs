@@ -121,7 +121,7 @@ fn copy_cstr(dst: &mut [c_char], s: &str) {
 
 #[derive(macros::InterfaceImpl)]
 #[interface = "IVRInput"]
-#[versions(011, 010, 007, 006, 005, 004, 003)]
+#[versions(012, 011, 010, 007, 006, 005, 004, 003)]
 pub struct Input<C: openxr_data::Compositor> {
     openxr: Arc<OpenXrData<C>>,
     vtables: Vtables<C>,
@@ -1638,7 +1638,7 @@ impl<C: openxr_data::Compositor> Input<C> {
     }
 }
 
-impl<C: openxr_data::Compositor> vr::IVRInput011_Interface for Input<C> {
+impl<C: openxr_data::Compositor> vr::IVRInput012_Interface for Input<C> {
     fn GetBindingVariant(
         &self,
         device: vr::VRInputValueHandle_t,
