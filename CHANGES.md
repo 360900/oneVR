@@ -2,7 +2,7 @@
 
 Upstream PRs integrated into xrizer-edge (personal fork of Supreeeme/xrizer) and the fork's own changes.
 
-Baseline: upstream `main` at `a6c27cc` (2026-11-05). Merge commits preserve original authors.
+Baseline: upstream `main` at `d01051e` (2026-12-17). Merge commits preserve original authors.
 
 Status: `pending` | `merged` | `superseded-by-<n>` | `blocked` | `dropped` | `revived`
 
@@ -112,6 +112,18 @@ Status: `pending` | `merged` | `superseded-by-<n>` | `blocked` | `dropped` | `re
 | 471 | input: defer click of buttons that also have a double binding | pending | conflicts with the fork's custom binding rework in 5 files; port by hand |
 | 472 | vulkan: never idle the app's device; wait on our own fences instead | dropped | already in the fork: `7cdce12`, `7c9b36d`, `88b4dd2`: own fences only, waits bounded to 1 s, leaks on timeout, `vkDeviceWaitIdle` only on a device xrizer created |
 
+## Upstream sync (2027-01-02)
+
+| PR | Title | Status | Notes |
+|----|-------|--------|-------|
+| 481 | Support OpenVR 2.18.4 | merged | through upstream `main`; fixes #480. The Steam Frame only overlay latching functions return `RequestFailed` instead of `todo!()` |
+| 486 | compositor: implement pose prediction for GetPosesForFrame | merged | ported by hand in `75a378d`; IDs far from the last frame's still get the latest poses, not `IndexOutOfRange` |
+| 484 | input: expose Prop_InputProfilePath_String | dropped | already in the fork, same paths |
+| 482 | compositor: stop panicking on motion smoothing, frame timings and stats | dropped | already in the fork |
+| 478 | compositor: report FadeGrid state from GetCurrentGridAlpha | dropped | already in the fork, with the fade's progress |
+| 477 | compositor: implement GetPosesForFrame and GetLastPosePredictionIDs | dropped | superseded by 486 |
+| 338, 464 | hand tracking data source, Frame controller support | merged | heads `d0fc482`, `2b30074` (2026-12-18) are only rebased |
+
 ## Upstream issues (2026-11-10)
 
 All open upstream issues checked against the fork. What needed a change:
@@ -149,6 +161,15 @@ Checked with the games' own files, no change needed: The Forest's jump, drop and
 | #470 follow-up, #141 | the reporter's `a/click` workaround stalls because of the shared analog delta that `5fe4f11` removed; the fork's `8ff6a22` binds the click directly |
 | #370 Vivecraft hand offsets | a reporter confirms xrizer-edge fixes it |
 | #459 | the reporter confirms it's fixed upstream too |
+
+## Upstream issues (2027-01-02)
+
+| Issue | Change |
+|------|--------|
+| #480 non-VR Proton games panic in `GetGenericInterface` | fixed by upstream PR 481 |
+| #487 Half-Life: Alyx | no description; upstream points to #448, fixed here |
+| #479 Half-Life: Alyx left-handed mode only swaps the visuals | pending, not checked on the fork |
+| #483 Duck Season stuck on the splash screen, #485 Haymaker shows nothing in the headset | pending, cause unknown |
 
 ## Fork fixes (not upstream PRs)
 
