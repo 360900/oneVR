@@ -1,0 +1,3 @@
+# oneVR: whisper-rs-sys passes CMAKE_* on to whisper.cpp's CMake
+[env]
+CMAKE_PROJECT_INCLUDE = { value = ".cargo/whisper-rte.cmake", relative = true }
