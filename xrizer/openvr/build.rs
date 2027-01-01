@@ -164,6 +164,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let header_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("headers");
     let headers = [
+        version!(2, 18, 4),
         version!(2, 15, 6),
         version!(2, 12, 14),
         version!(2, 5, 1),
@@ -345,7 +346,7 @@ fn verify_fields_are_identical<'a, T>(
             let renamed = (idents[0].as_str(), idents[1].as_str());
             assert!(
                 idents.contains(&"repeatCount".into()) && idents.contains(&"unused".into())
-                    || idents[1] == (idents[0].clone() + "_deprecated")
+                    || idents[0] == (idents[1].clone() + "_deprecated")
                     || KNOWN_FIELD_RENAMES.contains(&renamed)
                     || KNOWN_FIELD_RENAMES.contains(&(renamed.1, renamed.0)),
                 "Non-allowed differently named fields in {ident} (left = {:?} from {existing_mod}, right = {:?} from {new_mod})",
@@ -404,11 +405,19 @@ fn verify_fields_are_identical<'a, T>(
             ("u32", "EVRMouseButton"),
             ("u32", "EVRState"),
         ];
+        // ident::member, oldtype, newtype
+        static KNOWN_TYPE_CHANGES: &[(&str, &str, &str)] = &[
+            (
+                "VRTextureMotionInfo_t::mDeltaPose",
+                "HmdMatrix44_t",
+                "HmdMatrix34_t",
+            ), //
+        ];
 
-        if existing_type
-            .as_ref()
-            .zip(new_type.as_ref())
-            .is_none_or(|(existing, new)| !KNOWN_NAME_CHANGES.contains(&(existing, new)))
+        if let Some((existing, new)) = existing_type.as_ref().zip(new_type.as_ref())
+            && !KNOWN_NAME_CHANGES.contains(&(existing, new))
+            && let Some(member) = new_field.ident.as_ref().map(|i| i.to_string())
+            && !KNOWN_TYPE_CHANGES.contains(&(format!("{ident}::{member}").as_str(), existing, new))
         {
             assert_eq!(
                 existing_type,

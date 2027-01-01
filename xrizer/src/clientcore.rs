@@ -403,12 +403,17 @@ impl IVRClientCore003_Interface for ClientCore {
         let interface = unsafe { CStr::from_ptr(name_and_version) };
         debug!("requested interface {interface:?}");
 
-        if !error.is_null() {
-            unsafe { *error = vr::EVRInitError::None };
+        if let Some(error) = unsafe { error.as_mut() } {
+            *error = vr::EVRInitError::None;
         }
 
         let openxr = self.openxr.read().unwrap();
-        let openxr = openxr.as_ref().unwrap();
+        let Some(openxr) = openxr.as_ref() else {
+            if let Some(error) = unsafe { error.as_mut() } {
+                *error = vr::EVRInitError::Init_HmdNotFound;
+            }
+            return std::ptr::null_mut();
+        };
 
         self.try_interface(interface, |injector| System::new(openxr.clone(), injector))
             .or_else(|| {
@@ -450,8 +455,8 @@ impl IVRClientCore003_Interface for ClientCore {
                 // Not found if the interface is unknown.
                 // Invalid if the interface is known but the version is wrong.
                 // We don't have a way to distinguish those cases yet, so just return NotFound.
-                if !error.is_null() {
-                    unsafe { *error = vr::EVRInitError::Init_InterfaceNotFound };
+                if let Some(error) = unsafe { error.as_mut() } {
+                    *error = vr::EVRInitError::Init_InterfaceNotFound;
                 }
                 std::ptr::null_mut()
             })
@@ -490,7 +495,13 @@ impl IVRClientCore003_Interface for ClientCore {
 
         let interface = unsafe { CStr::from_ptr(interface_version) };
         debug!("app asking about interface: {interface:?}");
-        if KNOWN_INTERFACES.contains(&interface) {
+        // The C API asks with the "FnTable:" prefix.
+        let version = interface.to_bytes();
+        let version = version.strip_prefix(b"FnTable:").unwrap_or(version);
+        if KNOWN_INTERFACES
+            .iter()
+            .any(|known| known.to_bytes() == version)
+        {
             vr::EVRInitError::None
         } else {
             warn!("app asked about unknown interface {interface:?}");
@@ -655,6 +666,20 @@ mod tests {
         );
         let symbol = |e| unsafe { CStr::from_ptr(core.GetIDForVRInitError(e)) };
         assert_eq!(symbol(vr::EVRInitError(12345)), c"Unknown");
+    }
+
+    #[test]
+    fn interface_without_init() {
+        let core = ClientCore::new(c"IVRClientCore_003").unwrap();
+        let mut error = vr::EVRInitError::None;
+        for error in [&raw mut error, std::ptr::null_mut()] {
+            assert!(
+                core.GetGenericInterface(c"IVRSystem_022".as_ptr(), error)
+                    .is_null()
+            );
+        }
+        assert_eq!(error, vr::EVRInitError::Init_HmdNotFound);
+        core.Cleanup();
     }
 
     #[test]
@@ -897,6 +922,11 @@ mod tests {
 
             // The C API's form.
             let fntable = CString::new(format!("FnTable:{}", version.to_str().unwrap())).unwrap();
+            assert_eq!(
+                core.IsInterfaceVersionValid(fntable.as_ptr()),
+                vr::EVRInitError::None,
+                "{fntable:?}"
+            );
             assert!(
                 !core
                     .GetGenericInterface(fntable.as_ptr(), &mut error)
