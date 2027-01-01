@@ -212,7 +212,9 @@ impl OpenVrInputSource {
         app.input_state.eye_gaze = eye_gaze;
 
         let devices = system.get_device_to_absolute_tracking_pose(universe.clone(), 0.005);
-        let hmd = devices[0].mDeviceToAbsoluteTracking.to_affine();
+        let pitch_adjust =
+            Affine3A::from_rotation_x(app.session.config.hmd_pitch_adjust.to_radians());
+        let hmd = devices[0].mDeviceToAbsoluteTracking.to_affine() * pitch_adjust;
         let hmd_tracked = devices[0].bPoseIsValid;
         if hmd_tracked {
             app.input_state.hmd = hmd;
@@ -383,6 +385,12 @@ impl OpenVrInputSource {
                 // Match the OpenXR backend's stronger smoothing for eye gaze.
                 (gaze, true, 0.5)
             }
+            HandsfreePointer::Hybrid | HandsfreePointer::HybridPinch => {
+                pointer.load_hybrid_pose(hmd, hmd_tracked, eye_gaze);
+                pointer.handsfree = pointer.tracked;
+                pointer.now = handsfree_pointer_state(handsfree_state);
+                return;
+            }
         };
 
         let lerp_factor = (delta_time * 100.0 * pointer_lerp_factor * lerp_scale).clamp(0.1, 1.0);
@@ -509,13 +517,10 @@ fn get_tracked_device(
         )
         .ok();
 
-    let charging = if soc.is_some() {
-        system
+    let charging = soc.is_some()
+        && system
             .get_tracked_device_property(index, ETrackedDeviceProperty::Prop_DeviceIsCharging_Bool)
-            .unwrap_or(false)
-    } else {
-        false
-    };
+            .unwrap_or(false);
 
     // TODO: cache this
     let is_alvr = system

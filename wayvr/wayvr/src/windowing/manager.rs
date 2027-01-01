@@ -255,6 +255,9 @@ where
                 self.switch_to_set(app, maybe_set, false);
             }
             OverlayTask::ResetOverlay(sel) => {
+                if self.mut_by_selector(&sel).is_some_and(|o| !o.config.global) {
+                    self.activate_first_set_if_hidden(app);
+                }
                 if let Some(o) = self.mut_by_selector(&sel) {
                     let was_active = o.config.is_active();
                     o.config.activate(app, true);
@@ -283,6 +286,16 @@ where
 
                 let turning_on =
                     !self.overlays[id].config.is_active() && !matches!(mode, ToggleMode::EnsureOff);
+
+                if turning_on
+                    && !self.overlays[id].config.global
+                    && self.activate_first_set_if_hidden(app)
+                    && self.overlays[id].config.is_active()
+                {
+                    // activating the set already restored the overlay that the user was trying to show
+                    return Ok(());
+                }
+
                 let left = turning_on && Self::head_left_layout(app);
                 if left && self.current_set.is_none() {
                     self.seat_anchor(app);
@@ -659,7 +672,7 @@ where
 
         let active_state = old_keyboard.config.active_state.take();
 
-        drop(old_keyboard);
+        self.dropped_overlays.push_back(old_keyboard);
 
         if let Some(state) = active_state
             && let Some(current_set) = self.current_set
@@ -720,7 +733,7 @@ where
 
         let active_state = old_watch.config.active_state.take();
 
-        drop(old_watch);
+        self.dropped_overlays.push_back(old_watch);
 
         if let Some(state) = active_state {
             self.global_set
@@ -1499,6 +1512,10 @@ impl<T> OverlayWindowManager<T> {
         let internal = matches!(overlay.config.category, OverlayCategory::Internal);
         let show_on_spawn = overlay.config.show_on_spawn;
 
+        if show_on_spawn && !global {
+            self.activate_first_set_if_hidden(app);
+        }
+
         let oid = self.overlays.insert(overlay);
         let mut shown = false;
         // oneVR: restored but with its placement forgotten, it needs a spot like a new one
@@ -1912,6 +1929,22 @@ impl<T> OverlayWindowManager<T> {
                 .visible_overlays_changed(app)
                 .inspect_err(|e| log::error!("VisibleOverlaysChanged: {e:?}"));
         }
+    }
+
+    fn activate_first_set_if_hidden(&mut self, app: &mut AppState) -> bool {
+        if self.current_set.is_some() || !self.initialized || self.sets.is_empty() {
+            return false;
+        }
+
+        self.switch_to_set(app, Some(0), false);
+        Toast::new(
+            ToastTopic::System,
+            None,
+            Translation::from_translation_key("TOAST.NO_ACTIVE_SET"),
+        )
+        .with_timeout(5.)
+        .submit(app);
+        true
     }
 
     pub fn show_hide(&mut self, app: &mut AppState) {

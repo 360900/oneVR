@@ -126,6 +126,10 @@ pub enum HandsfreePointer {
 	EyeTracking,
 	#[strum(props(Translation = "APP_SETTINGS.OPTION.EYE_ONLY"))]
 	EyeTrackingOnly,
+	#[strum(props(Translation = "APP_SETTINGS.OPTION.HYBRID_PINCH", Backend = "OpenXR"))]
+	HybridPinch,
+	#[strum(props(Translation = "APP_SETTINGS.OPTION.HYBRID"))]
+	Hybrid,
 }
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, AsRefStr, EnumString, EnumProperty, VariantArray)]
@@ -135,6 +139,8 @@ pub enum HandsfreeAltTab {
 	Hmd,
 	#[strum(props(Translation = "APP_SETTINGS.OPTION.EYE_ONLY"))]
 	EyeTracking,
+	#[strum(props(Translation = "APP_SETTINGS.OPTION.HYBRID"))]
+	Hybrid,
 }
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, AsRefStr, EnumString, EnumProperty, VariantArray)]
@@ -152,6 +158,7 @@ impl From<HandsfreeAltTab> for HandsfreePointer {
 		match value {
 			HandsfreeAltTab::Hmd => HandsfreePointer::HmdOnly,
 			HandsfreeAltTab::EyeTracking => HandsfreePointer::EyeTrackingOnly,
+			HandsfreeAltTab::Hybrid => HandsfreePointer::Hybrid,
 		}
 	}
 }
@@ -592,6 +599,9 @@ pub struct GeneralConfig {
 	pub middle_grabs_single: bool,
 
 	#[serde(default)]
+	pub hmd_pitch_adjust: f32,
+
+	#[serde(default)]
 	pub state_version: u32,
 
 	#[serde(default)]
@@ -619,6 +629,7 @@ pub enum SettingType {
 	GridOpacity,
 	HandsfreeAltTab,
 	HandsfreePointer,
+	HmdPitchAdjust,
 	InputCaptureMethod,
 	InputEmulationMethod,
 	InvertScrollDirectionX,
@@ -700,6 +711,7 @@ impl SettingType {
 			Self::DefaultOpacity => SettingVarRef::F32(&mut config.default_opacity),
 			Self::DefaultOverlayScale => SettingVarRef::F32(&mut config.default_overlay_scale),
 			Self::GridOpacity => SettingVarRef::F32(&mut config.grid_opacity),
+			Self::HmdPitchAdjust => SettingVarRef::F32(&mut config.hmd_pitch_adjust),
 			Self::LongPressDuration => SettingVarRef::F32(&mut config.long_press_duration),
 			Self::MouseSpeed => SettingVarRef::F32(&mut config.wvr_mouse_speed),
 			Self::PointerLerpFactor => SettingVarRef::F32(&mut config.pointer_lerp_factor),

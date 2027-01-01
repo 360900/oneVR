@@ -24,6 +24,8 @@ BAR.HANDSFREE.EYE_ONLY,Eye laser,Option to aim with the user’s eye gaze (eye t
 BAR.HANDSFREE.EYE_TRACKING,Eye + pinch,Option to aim with the user’s eye gaze (eye tracking) and input using pinch gestures
 BAR.HANDSFREE.HMD,HMD + pinch,Option to aim with the HMD and input using pinch gestures
 BAR.HANDSFREE.HMD_ONLY,HMD laser,Option to aim with the HMD
+BAR.HANDSFREE.HYBRID,Hybrid laser,Option to aim with eye gaze snapped to an HMD-relative 3x3 grid
+BAR.HANDSFREE.HYBRID_PINCH,Hybrid + pinch,Option to aim with an HMD-relative 3x3 gaze grid and input using pinch gestures
 BAR.HANDSFREE.NONE,Off,Option to not use this feature at all
 BAR.HANDSFREE.TITLE,Hands-free mode,"Title of a mode that lets the user interact with the software without controllers, keyboard or mouse."
 BAR.RELOAD_FROM_DISK,Reload XML from disk,Button to reload the XML configuration file from disk
@@ -128,6 +130,7 @@ TOAST.MAXIMUM_SETS_REACHED,Maximum number of sets reached.,Notification body exp
 TOAST.NO_KEYMAPS_CONFIGURED,No keyboard layouts configured,Title of notification
 TOAST.NO_KEYMAPS_CONFIGURED_HELP,Check the wayvr.org on how to set up your keyboard layouts!,Body of notification
 TOAST.NO_SET_SELECTED,No set is selected.,Notification body explaining that the operation could not be executed because the user has not selected a set. “Set” was previously translated as “${DEFINITIONS.SET}”
+TOAST.NO_ACTIVE_SET,"You tried to show an overlay without an active set, so I activated the first set for you!",Toast body explaining that an overlay activation automatically showed the first set because no set was active.
 TOAST.ONE_CONTROLLER_ON_FLOOR,Place one controller on the floor!,Instructions to the user for automated floor calibration.
 WATCH.ADD_NEW_SET,Add a new set,Button to add a new set. “Set” was previously translated as “${DEFINITIONS.SET}”
 WATCH.CLEANUP_MIRRORS,"Remove mirrors that are

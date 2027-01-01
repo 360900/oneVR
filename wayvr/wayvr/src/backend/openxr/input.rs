@@ -480,7 +480,9 @@ impl OpenXrInputSource {
         };
 
         let loc = xr.view.locate(&xr.stage, xr.predicted_display_time)?;
-        let hmd = posef_to_transform(&loc.pose);
+        let pitch_adjust =
+            Affine3A::from_rotation_x(app.session.config.hmd_pitch_adjust.to_radians());
+        let hmd = posef_to_transform(&loc.pose) * pitch_adjust;
         let mut hmd_tracked = true;
         if loc
             .location_flags
@@ -549,6 +551,7 @@ impl OpenXrInputSource {
                 &app.session,
                 hmd,
                 hmd_tracked,
+                app.input_state.eye_gaze,
                 &app.input_state.handsfree_state,
                 physical_inputs,
             )?;
@@ -673,6 +676,7 @@ impl OpenXrPointer {
         session: &AppSession,
         hmd: Affine3A,
         hmd_tracked: bool,
+        eye_gaze: Option<Affine3A>,
         handsfree_state: &PointerState,
         physical_inputs: &[PhysicalInput],
     ) -> anyhow::Result<()> {
@@ -703,12 +707,17 @@ impl OpenXrPointer {
                     Some(session.config.pointer_lerp_factor * 0.5),
                 )?;
             }
+            HandsfreePointer::Hybrid | HandsfreePointer::HybridPinch => {
+                pointer.load_hybrid_pose(hmd, hmd_tracked, eye_gaze);
+            }
         }
 
         pointer.handsfree = pointer.tracked;
         if matches!(
             session.config.handsfree_pointer,
-            HandsfreePointer::HmdOnly | HandsfreePointer::EyeTrackingOnly
+            HandsfreePointer::HmdOnly
+                | HandsfreePointer::EyeTrackingOnly
+                | HandsfreePointer::Hybrid
         ) {
             // input from wayvrctl
             pointer.now.click = handsfree_state.click;
