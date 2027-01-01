@@ -17,6 +17,7 @@ use glam::{Mat3, Quat, Vec3};
 use log::{debug, info, trace};
 use openvr as vr;
 use openxr as xr;
+use std::collections::VecDeque;
 use std::mem::offset_of;
 use std::sync::{
     Arc, Mutex, Once, PoisonError, TryLockError,
@@ -89,6 +90,8 @@ pub struct Compositor {
     pub(crate) overlays: Injected<OverlayMan>,
     metrics: FrameMetrics,
     timer: Arc<FrameTimer>,
+    /// Oldest first.
+    recent_poses: Mutex<VecDeque<FramePoses>>,
     timing_mode: Mutex<vr::EVRCompositorTimingMode>,
     frame_state: Mutex<FrameState>,
     /// Whether the app submitted an eye since the last handoff.
@@ -160,6 +163,31 @@ struct FrameMetrics {
     index: AtomicU32,
 }
 
+/// The poses WaitGetPoses returned for a frame.
+struct FramePoses {
+    /// Counts display periods, like SteamVR's pose prediction IDs.
+    id: u32,
+    display_time: xr::Time,
+    poses: Vec<vr::TrackedDevicePose_t>,
+}
+
+impl FramePoses {
+    /// How many are kept, and how many periods ahead poses are predicted.
+    const MAX: usize = 16;
+
+    /// The ID of a frame displayed at `time`, always past the previous one's.
+    fn next_id(previous: Option<&Self>, time: xr::Time, period: i64) -> u32 {
+        let (time, period) = (time.as_nanos(), period.max(1));
+        match previous {
+            Some(previous) => {
+                let periods = (time - previous.display_time.as_nanos() + period / 2) / period;
+                previous.id.wrapping_add(periods.max(1) as u32)
+            }
+            None => (time / period) as u32,
+        }
+    }
+}
+
 struct TempBackendData<G: GraphicsBackend> {
     backend: G,
     swapchain_create_info: Option<xr::SwapchainCreateInfo<G::Api>>,
@@ -178,6 +206,7 @@ impl Compositor {
             overlays: injector.inject(),
             metrics: FrameMetrics { index: 0.into() },
             timer: Arc::new(FrameTimer::new()),
+            recent_poses: Mutex::default(),
             timing_mode: vr::EVRCompositorTimingMode::Implicit.into(),
             frame_state: Mutex::default(),
             submitted: false.into(),
@@ -186,6 +215,25 @@ impl Compositor {
             grid_fade: Mutex::default(),
             overlay_frames: Mutex::default(),
         }
+    }
+
+    fn record_poses(&self, poses: &[vr::TrackedDevicePose_t]) {
+        let display_time = self.openxr.get_display_time();
+        let period = self.openxr.display_period().as_nanos() as i64;
+        let mut recent = self.recent_poses.lock().unwrap();
+        let id = FramePoses::next_id(recent.back(), display_time, period);
+        let mut buffer = if recent.len() == FramePoses::MAX {
+            recent.pop_front().unwrap().poses
+        } else {
+            Vec::new()
+        };
+        buffer.clear();
+        buffer.extend_from_slice(poses);
+        recent.push_back(FramePoses {
+            id,
+            display_time,
+            poses: buffer,
+        });
     }
 
     /// Starts ending frames with the overlays of an overlay session on our own thread, once the
@@ -766,12 +814,39 @@ impl openxr_data::Compositor for Compositor {
 impl vr::IVRCompositor029_Interface for Compositor {
     fn GetPosesForFrame(
         &self,
-        _id: u32,
+        id: u32,
         pose_array: *mut vr::TrackedDevicePose_t,
         pose_array_count: u32,
     ) -> vr::EVRCompositorError {
         if pose_array.is_null() || pose_array_count == 0 {
             return vr::EVRCompositorError::RequestFailed;
+        }
+
+        let recent = self.recent_poses.lock().unwrap();
+        let out = unsafe { std::slice::from_raw_parts_mut(pose_array, pose_array_count as usize) };
+        // What WaitGetPoses returned, which the frame's layers are submitted with too.
+        if let Some(frame) = recent
+            .iter()
+            .find(|frame| frame.id == id && !frame.poses.is_empty())
+        {
+            out.fill(Default::default());
+            let count = out.len().min(frame.poses.len());
+            out[..count].copy_from_slice(&frame.poses[..count]);
+            return vr::EVRCompositorError::None;
+        }
+        let time = recent.back().and_then(|last| {
+            let ahead = id.wrapping_sub(last.id) as i32;
+            let period = self.openxr.display_period().as_nanos() as i64;
+            (1..=FramePoses::MAX as i32).contains(&ahead).then(|| {
+                xr::Time::from_nanos(last.display_time.as_nanos() + i64::from(ahead) * period)
+            })
+        });
+        drop(recent);
+        if let Some(time) = time {
+            self.input
+                .force(|_| Input::new(self.openxr.clone()))
+                .get_poses(out, None, time);
+            return vr::EVRCompositorError::None;
         }
 
         self.GetLastPoses(pose_array, pose_array_count, std::ptr::null_mut(), 0)
@@ -781,7 +856,8 @@ impl vr::IVRCompositor029_Interface for Compositor {
         render_pose_prediction_id: *mut u32,
         game_pose_prediction_id: *mut u32,
     ) -> vr::EVRCompositorError {
-        let index = self.metrics.index.load(Ordering::Relaxed);
+        let recent = self.recent_poses.lock().unwrap();
+        let index = recent.back().map_or(0, |frame| frame.id);
         if !render_pose_prediction_id.is_null() {
             unsafe {
                 render_pose_prediction_id.write(index);
@@ -1486,15 +1562,19 @@ impl vr::IVRCompositor029_Interface for Compositor {
             game_pose_array,
             game_pose_count,
         );
-        // The HMD's is the first pose, which the frame is rendered with.
-        let hmd_pose = [
+        let poses = [
             (render_pose_array, render_pose_count),
             (game_pose_array, game_pose_count),
         ]
         .into_iter()
         .find(|&(poses, count)| !poses.is_null() && count > 0)
-        .map(|(poses, _)| unsafe { poses.read() });
-        self.timer.wait_get_poses_returned(Instant::now(), hmd_pose);
+        .map_or(&[][..], |(poses, count)| unsafe {
+            std::slice::from_raw_parts(poses, count as usize)
+        });
+        // The HMD's is the first pose, which the frame is rendered with.
+        self.timer
+            .wait_get_poses_returned(Instant::now(), poses.first().copied());
+        self.record_poses(poses);
         result
     }
 
@@ -3244,6 +3324,79 @@ mod tests {
         );
         assert_hmd(&game[0]);
         assert_no_device(&game);
+    }
+
+    #[test]
+    fn pose_prediction_ids_count_display_periods() {
+        const PERIOD: i64 = 10;
+        let time = xr::Time::from_nanos;
+        let frame = FramePoses {
+            id: u32::MAX,
+            display_time: time(1000),
+            poses: Vec::new(),
+        };
+        let next = |at| FramePoses::next_id(Some(&frame), time(at), PERIOD);
+        assert_eq!(FramePoses::next_id(Option::None, time(1000), PERIOD), 100);
+        assert_eq!(next(1010), 0);
+        // jitter, missed frames, and a repeated or earlier time
+        assert_eq!(next(1012), 0);
+        assert_eq!(next(1029), 2);
+        assert_eq!(next(1000), 0);
+        assert_eq!(next(500), 0);
+        // unknown period
+        assert_eq!(FramePoses::next_id(Some(&frame), time(1003), 0), 2);
+    }
+
+    #[test]
+    fn poses_for_frame() {
+        let f = Fixture::new();
+        let ids = || {
+            let (mut render, mut game) = (0, 0);
+            assert_eq!(
+                f.comp.GetLastPosePredictionIDs(&mut render, &mut game),
+                None
+            );
+            assert_eq!(render, game);
+            render
+        };
+        let poses_for = |id| {
+            let mut poses = [vr::TrackedDevicePose_t {
+                eTrackingResult: vr::ETrackingResult::Running_OutOfRange,
+                ..Default::default()
+            }; 5];
+            assert_eq!(f.comp.GetPosesForFrame(id, poses.as_mut_ptr(), 5), None);
+            poses
+        };
+
+        let mut waited = [vr::TrackedDevicePose_t::default(); 3];
+        f.comp
+            .WaitGetPoses(waited.as_mut_ptr(), 3, std::ptr::null_mut(), 0);
+        let first = ids();
+        // marks the record, to tell it from freshly located poses
+        f.comp.recent_poses.lock().unwrap()[0].poses[0].vVelocity.v[0] = 42.0;
+
+        f.wait_get_poses();
+        let last = ids();
+        assert!(last.wrapping_sub(first) as i32 > 0);
+
+        let recorded = poses_for(first);
+        assert_eq!(recorded[0].vVelocity.v[0], 42.0);
+        assert_eq!(
+            recorded[4].eTrackingResult,
+            vr::ETrackingResult::Uninitialized
+        );
+        // no recorded poses, ahead, and far off
+        for id in [last, last.wrapping_add(1), last.wrapping_add(1000)] {
+            let poses = poses_for(id);
+            assert!(poses[0].bPoseIsValid);
+            assert_ne!(poses[0].vVelocity.v[0], 42.0);
+            assert_eq!(poses[4].eTrackingResult, vr::ETrackingResult::Uninitialized);
+        }
+
+        for _ in 0..FramePoses::MAX * 2 {
+            f.wait_get_poses();
+        }
+        assert_eq!(f.comp.recent_poses.lock().unwrap().len(), FramePoses::MAX);
     }
 
     #[test]
